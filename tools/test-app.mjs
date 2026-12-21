@@ -166,6 +166,110 @@ try {
   await page.click('#btn-reset');
   check('重置：钩码清零，g 保留', (await lab(() => { const r = window.__lab.app.runtime; return r.getControl('ops.left.n') === 0 && r.getControl('ops.right.n') === 0 && r.getControl('params.g') === 10; })) === true);
 
+  // ── 完整学生流程：3D 操作 + 面板 + 记录 + 结论 + 存档 ──
+  const status = () => lab(() => window.__lab.app.runtime.readouts().find((x) => x.key === 'status').text);
+  const screenOf = (name, offset = [0, 0, 0]) => lab((name, offset) => window.__lab.app.screenOf(name, offset), name, offset);
+  const drag = async (from, to) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 14 });
+    await page.mouse.up();
+  };
+  const hole = async (x) => {
+    const p = await screenOf(`[${x},-3.35,0.36]`);
+    await page.mouse.click(p.x, p.y);
+  };
+  /**
+   * 等杠杆停到 want 状态。软件渲染约 1 帧/秒、主循环每帧最多推进 0.05 s 内核时间，等它自己摆停要几分钟：
+   * 先在页面里把内核快进 10 s（仍是 1/240 s 定步长），再等两帧让模型同步到快进后的状态——后面按屏幕坐标
+   * 拖螺母、点挂孔才点得准；最后等读数面板上的状态格变成 want（记录按钮的禁用状态跟它在同一次刷新里更新）。
+   */
+  const waitStatus = async (want) => {
+    await lab(() => {
+      const r = window.__lab.app.runtime;
+      for (let i = 0; i < 2400; i++) r.sim.step(r.state, 1 / 240);
+    });
+    await frames(2);
+    await page.waitForFunction((want) => document.querySelector('#readouts dd:last-child')?.textContent === want, { timeout: 180000, polling: 100 }, want);
+  };
+
+  // 重置后从初始状态开始：右端偏重
+  await page.click('#btn-back');
+  await page.click('.card[data-id="lever"]');
+  // 帧循环真的在推进内核：前面的检查都是直接快进内核的，帧循环停了这里会暴露
+  const t0 = await lab(() => window.__lab.app.runtime.state.t);
+  await frames(3);
+  const t1 = await lab(() => window.__lab.app.runtime.state.t);
+  check('帧循环在推进内核', t1 > t0, `t：${t0.toFixed(3)} → ${t1.toFixed(3)}`);
+  await waitStatus('右端下沉');
+
+  // 3D：拖两个螺母各左移 1.5 cm 调平
+  await drag(await screenOf('nutR'), await screenOf('nutR', [-1.5, 0, 0]));
+  await waitStatus('右端下沉');
+  await drag(await screenOf('nutL'), await screenOf('nutL', [-1.5, 0, 0]));
+  await waitStatus('平衡');
+  check('3D 调平', (await lab(() => window.__lab.app.runtime.getControl('ops.nutL') + window.__lab.app.runtime.getControl('ops.nutR'))) === -3);
+
+  // 3D：点击挂孔记录三组
+  const setups = [
+    { lx: -10, ln: 2, rx: 20, rn: 1 },
+    { lx: -10, ln: 3, rx: 15, rn: 2 },
+    { lx: -5, ln: 4, rx: 20, rn: 1 },
+  ];
+  for (const { lx, ln, rx, rn } of setups) {
+    await lab(() => { const r = window.__lab.app.runtime; r.setControl('ops.left.n', 0); r.setControl('ops.right.n', 0); });
+    for (let i = 0; i < ln; i++) await hole(lx);
+    for (let i = 0; i < rn; i++) await hole(rx);
+    await waitStatus('平衡');
+    await page.click('#btn-record');
+  }
+  check('记录了 3 组', (await lab(() => window.__lab.app.runtime.rows.length)) === 3);
+  await page.click('#btn-conclude');
+  const concl = await page.$eval('#conclusion', (e) => ({ text: e.textContent, ok: e.classList.contains('ok') }));
+  check('得出结论：数据支持杠杆的平衡条件', concl.ok && concl.text.includes('F₁l₁ = F₂l₂'), concl.text);
+  await page.screenshot({ path: path.join(root, 'shots/app-conclusion.png') });
+
+  // 三组数据的三点图与拟合线：打开数据弹窗看图（判据与前面的「图线已画出」相同）
+  await page.click('#btn-data');
+  await frames(2);   // 图线是下一帧才画的
+  check('三点图与拟合线已画出', await page.$eval('#data-chart', (c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n > 2000;
+  }));
+  await page.screenshot({ path: path.join(root, 'shots/app-data-fit.png') });
+  await page.click('#data-close');
+
+  // 存档：刷新后恢复
+  const before = await lab(() => JSON.stringify(window.__lab.app.runtime.serialize()));
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.waitForFunction('window.__ready === true', { timeout: 180000 });
+  const after = await lab(() => JSON.stringify(window.__lab.app.runtime.serialize()));
+  check('刷新后存档恢复（参数、操作、记录、步骤）', before === after, `${before.slice(0, 120)} … ${after.slice(0, 120)}`);
+
+  // 离开再回来：热点不叠加、模型不重复
+  await page.click('#btn-back');
+  await page.click('.card[data-id="lever"]');
+  await frames(2);   // 刚进来时相机矩阵还没刷新（setView 只改了 position，要渲染一帧才更新），等两帧再按屏幕坐标点挂孔
+  await lab(() => { const r = window.__lab.app.runtime; r.setControl('ops.left.n', 0); r.setControl('ops.right.n', 0); });
+  await hole(-15);
+  check('重进后点一次挂孔只加一个钩码', (await lab(() => window.__lab.app.runtime.getControl('ops.left.n'))) === 1);
+  check('场景里只有一个杠杆模型', (await lab(() => window.__lab.stage.scene.children.filter((c) => c.name === 'lever').length)) === 1);
+
+  // 小窗口：面板不挡画面中心，浮标不出界、不压在面板上
+  await page.setViewport({ width: 900, height: 600, deviceScaleFactor: 1 });
+  await frames(2);   // 视口变了要渲染一帧：画面重新居中、浮标重新定位
+  const geo = await lab(() => {
+    const panel = document.getElementById('panel').getBoundingClientRect();
+    const tags = [...document.querySelectorAll('#labels .label')].filter((t) => !t.hidden).map((t) => t.getBoundingClientRect());
+    return { panelW: panel.width, vw: innerWidth, vh: innerHeight, panel: [panel.left, panel.top, panel.right, panel.bottom], tags: tags.map((r) => [r.left, r.top, r.right, r.bottom]) };
+  });
+  check('小窗口：面板宽度不超过窗口的 40%', geo.panelW <= geo.vw * 0.4, `panel ${geo.panelW} / ${geo.vw}`);
+  check('小窗口：浮标都在窗口内', geo.tags.length > 0 && geo.tags.every(([l, t, r, b]) => l >= 0 && t >= 0 && r <= geo.vw && b <= geo.vh), JSON.stringify(geo.tags));
+  check('小窗口：浮标不压在右侧面板上', geo.tags.every(([l, t, r, b]) => r <= geo.panel[0] || l >= geo.panel[2] || b <= geo.panel[1] || t >= geo.panel[3]), `${JSON.stringify(geo.tags)} vs 面板 ${JSON.stringify(geo.panel)}`);
+  await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+
   // 返回
   await page.click('#btn-back');
   check('返回首页，场景里没有杠杆模型', (await page.$eval('#home', (e) => e.hidden)) === false && (await lab(() => window.__lab.stage.scene.children.filter((c) => c.name === 'lever').length)) === 0);
