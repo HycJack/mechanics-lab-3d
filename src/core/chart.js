@@ -10,6 +10,29 @@ export function niceStep(range, target = 5) {
 }
 
 /**
+ * 坐标轴范围与步长。origin 为 true 时范围从 0 起（数据为负时从负端起）；
+ * 步长按"显示出来的跨度"取，而不是按数据跨度取。
+ * @param {number[]} values
+ * @param {{ origin?: boolean }} o
+ * @returns {{ min: number, max: number, step: number }}
+ */
+export function axisRange(values, { origin = false } = {}) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  if (!values.length || !Number.isFinite(lo) || !Number.isFinite(hi)) return { min: 0, max: 1, step: 0.2 };
+  const base = origin ? Math.min(0, lo) : lo;
+  const step = niceStep(Math.max(hi, base) - base || 1, 5);
+  const min = Math.floor(base / step) * step;
+  let max = Math.ceil(hi / step) * step;
+  if (max - min < step * 1.0001) max = min + step;
+  return { min, max, step };
+}
+
+/**
  * 最小二乘拟合。origin = true 时过原点 y = kx，否则 y = kx + b。
  * @param {{x:number,y:number}[]} points
  * @returns {{k:number,b:number,r2:number}|null} 点数不足 2 或横坐标全相同返回 null
@@ -62,24 +85,8 @@ export function drawChart(canvas, { points = [], fit = null, origin = false, xLa
   ctx.clearRect(0, 0, w, h);
   if (!points.length) return;
 
-  let xLo = Infinity;
-  let xHi = -Infinity;
-  let yLo = Infinity;
-  let yHi = -Infinity;
-  for (const p of points) {
-    xLo = Math.min(xLo, p.x);
-    xHi = Math.max(xHi, p.x);
-    yLo = Math.min(yLo, p.y);
-    yHi = Math.max(yHi, p.y);
-  }
-  const xs = niceStep(xHi - xLo || 1, 5);
-  const ys = niceStep(yHi - yLo || 1, 5);
-  const xMin = origin ? 0 : Math.floor(xLo / xs) * xs;
-  const yMin = origin ? 0 : Math.floor(yLo / ys) * ys;
-  let xMax = Math.ceil(xHi / xs) * xs;
-  let yMax = Math.ceil(yHi / ys) * ys;
-  if (xMax - xMin < xs * 1.0001) xMax = xMin + xs;
-  if (yMax - yMin < ys * 1.0001) yMax = yMin + ys;
+  const { min: xMin, max: xMax, step: xs } = axisRange(points.map((p) => p.x), { origin });
+  const { min: yMin, max: yMax, step: ys } = axisRange(points.map((p) => p.y), { origin });
 
   const L = 58;
   const R = 16;

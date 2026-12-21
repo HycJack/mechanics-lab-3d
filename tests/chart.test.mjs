@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { linearFit, niceStep } from '../src/core/chart.js';
+import { linearFit, niceStep, axisRange } from '../src/core/chart.js';
 
 test('linearFit：过原点拟合 y = kx', () => {
   const f = linearFit([{ x: 1, y: 2 }, { x: 2, y: 4 }, { x: 3, y: 6 }], { origin: true });
@@ -27,4 +27,13 @@ test('niceStep：步长取 1/2/5 × 10^n', () => {
   assert.equal(niceStep(1, 5), 0.2);
   assert.equal(niceStep(100, 5), 20);
   assert.equal(niceStep(0.03, 5), 0.01);
+});
+
+test('axisRange：步长按显示出来的跨度取，origin 时从 0 起', () => {
+  assert.deepEqual(axisRange([10, 15, 10], { origin: true }), { min: 0, max: 15, step: 5 });
+  assert.deepEqual(axisRange([40, 42.5, 45], { origin: true }), { min: 0, max: 50, step: 10 });
+  assert.deepEqual(axisRange([10, 10, 10], { origin: true }), { min: 0, max: 10, step: 2 });
+  assert.deepEqual(axisRange([40, 42.5, 45]), { min: 40, max: 45, step: 1 });
+  assert.deepEqual(axisRange([-5, 10], { origin: true }), { min: -5, max: 10, step: 5 });
+  assert.deepEqual(axisRange([]), { min: 0, max: 1, step: 0.2 });
 });

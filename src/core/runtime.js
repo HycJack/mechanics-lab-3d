@@ -55,6 +55,7 @@ export class BenchRuntime {
     const saved = save ? loadSave(bench.id) : null;
     if (saved) this.restore(saved);
     this.sim.sanitize(this.state);
+    if (save) this.saveOk = writeSave(bench.id, this.serialize());
   }
 
   /** 订阅事件，返回取消订阅函数。事件种类：control / ops / run / timeScale / noise / reset / rows / conclusion / steps */

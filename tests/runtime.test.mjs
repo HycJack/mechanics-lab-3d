@@ -179,3 +179,15 @@ test('事件：每次操作都会通知', () => {
   rt.setRunning(false);
   assert.deepEqual(kinds, ['control', 'ops', 'rows', 'noise', 'run']);
 });
+
+test('存档不可用：构造时就探测，saveOk 为 false，不抛错', () => {
+  globalThis.localStorage = { getItem: () => '{"params":', setItem: () => { throw new Error('blocked'); }, removeItem() {} };
+  try {
+    let rt;
+    assert.doesNotThrow(() => { rt = new BenchRuntime(bench); });
+    assert.equal(rt.saveOk, false);
+    assert.equal(rt.rows.length, 0);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
