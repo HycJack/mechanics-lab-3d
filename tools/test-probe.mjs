@@ -135,8 +135,10 @@ try {
   const rb = await screenOf('blockB');
   await page.evaluate(() => {
     const { view, hotspots } = window.__bench;
+    const block = view.group.getObjectByName('blockB');
     hotspots.pop();
-    view.group.getObjectByName('blockB').removeFromParent();
+    block.visible = true;                 // 先恢复可见，单独验证"移出场景"
+    block.removeFromParent();
   });
   const detached = await ops();
   await drag(rb, { x: rb.x + 60, y: rb.y - 30 });
