@@ -37,11 +37,12 @@ try {
     const r = runtime.readouts();
     return { ...runtime.state.ops, ...runtime.state.dyn, status: r.find((x) => x.key === 'status').text, F1: r.find((x) => x.key === 'F1').value, l1: r.find((x) => x.key === 'l1').value, F2: r.find((x) => x.key === 'F2').value, l2: r.find((x) => x.key === 'l2').value, nutLx: view.group.getObjectByName('nutL').position.x };
   });
-  /** 命名物体（或尺身局部坐标 '[x,y,z]'）加世界偏移后的屏幕位置 */
+  /** 命名物体、尺身局部坐标 '[x,y,z]' 或世界坐标 'world:[x,y,z]' 加世界偏移后的屏幕位置 */
   const screenOf = (name, offset = [0, 0, 0]) => page.evaluate((name, offset) => {
     const { THREE, stage, view } = window.__bench;
     const v = new THREE.Vector3();
-    if (name.startsWith('[')) view.group.getObjectByName('lever-beam').localToWorld(v.set(...JSON.parse(name)));
+    if (name.startsWith('world:')) v.set(...JSON.parse(name.slice(6)));
+    else if (name.startsWith('[')) view.group.getObjectByName('lever-beam').localToWorld(v.set(...JSON.parse(name)));
     else view.group.getObjectByName(name).getWorldPosition(v);
     v.x += offset[0]; v.y += offset[1]; v.z += offset[2];
     v.project(stage.camera);
@@ -70,6 +71,25 @@ try {
         if (!ok || m.want !== want) { m.want = ok ? want : null; m.t = runtime.state.t; return false; }
         return runtime.state.t - m.t >= 0.4;
       }, { timeout: 300000, polling: 100 }, want);
+    } finally {
+      await page.evaluate(() => window.__bench.runtime.setTimeScale(1));
+    }
+  };
+  /**
+   * 等到杠杆静止（角速度连续 0.4 s 低于阈值，内核时间）；同 waitStatus，4 倍速快进。
+   * 不能直接按墙上时钟等 |ω| < 1e-3：软件渲染约 1 帧/秒，30 s 只推进 1.5 s 内核时间，停不下来；
+   * 而且刚改完 ops、下一帧还没跑时 ω 还是上一状态的 0，会立刻"通过"。
+   */
+  const waitStill = async () => {
+    await page.evaluate(() => { window.__settle = null; window.__bench.runtime.setTimeScale(4); });
+    try {
+      await page.waitForFunction(() => {
+        const { runtime } = window.__bench;
+        const ok = Math.abs(runtime.state.dyn.omega) < 1e-3;
+        const m = window.__settle || (window.__settle = { want: null, t: 0 });
+        if (!ok || m.want !== 'still') { m.want = ok ? 'still' : null; m.t = runtime.state.t; return false; }
+        return runtime.state.t - m.t >= 0.4;
+      }, { timeout: 300000, polling: 100 });
     } finally {
       await page.evaluate(() => window.__bench.runtime.setTimeScale(1));
     }
@@ -142,6 +162,20 @@ try {
   await page.touchscreen.tap(p.x, p.y);
   s = await snap();
   check('触屏点击挂孔：钩码挪到该孔', s.right.pos === 15 && s.right.n === 1, `right = ${JSON.stringify(s.right)}`);
+
+  // 9) 测力计：启用 → 竖直拉 2 N → 斜拉 → 调到平衡
+  await page.evaluate(() => { const r = window.__bench.runtime; r.setControl('ops.scale.on', true); r.setControl('ops.left.n', 2); r.setControl('ops.left.pos', 15); });
+  await waitStill();
+  s = await snap();
+  check('启用测力计：右侧钩码清零，拉环在挂钩下方，杠杆被拉向右侧', s.right.n === 0 && s.status === '右端下沉' && s.F2 > 0.5 && s.F2 < 2.3 && s.l2 > 12 && s.l2 < 15, `status = ${s.status}, F2 = ${s.F2}, l2 = ${s.l2}`);
+  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('world:[25,15,0]'));
+  await waitStill();
+  s = await snap();
+  check('斜拉：拉力变小，杠杆不再平衡', s.status === '左端下沉' && s.F2 < 1.9, `status = ${s.status}, F2 = ${s.F2}, l2 = ${s.l2}`);
+  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('world:[15,10.34,0]'));
+  await waitStatus('平衡');
+  s = await snap();
+  check('竖直拉到 1 N × 15 cm → 平衡', near(s.F2, 1, 0.11) && near(s.l2, 15, 0.11) && near(s.F1 * s.l1, s.F2 * s.l2, 1.6), `F2 = ${s.F2}, l2 = ${s.l2}`);
 
   check('没有页面错误', errors.length === 0, errors.join(' | '));
 } catch (e) {

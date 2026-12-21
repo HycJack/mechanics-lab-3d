@@ -373,11 +373,13 @@ export class UI {
 
     // 杠杆还在摆动时不让记录：这时记下的状态既不是平衡也不是不平衡
     const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';
+    // 测力计超过量程时也不让记录：读数被封顶在 5 N，不是真实的拉力
+    const over = list.some((r) => r.key === 'over');
     const rec = $('#btn-record');
     const rec2 = $('#data-record');
-    rec.disabled = rec2.disabled = swinging;
-    rec.title = swinging ? '杠杆还在摆动，等它停下来再记录' : '把当前读数记入数据表';
-    rec2.title = swinging ? '杠杆还在摆动，等它停下来再记录' : '记录一次';
+    rec.disabled = rec2.disabled = swinging || over;
+    rec.title = swinging ? '杠杆还在摆动，等它停下来再记录' : over ? '测力计超过量程，不能记录' : '把当前读数记入数据表';
+    rec2.title = swinging ? '杠杆还在摆动，等它停下来再记录' : over ? '测力计超过量程，不能记录' : '记录一次';
   }
 
   renderConclusion() {

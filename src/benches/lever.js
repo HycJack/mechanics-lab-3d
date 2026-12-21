@@ -4,6 +4,7 @@ import * as sim from '../sim/lever.js';
 import { buildStand } from '../apparatus/stand.js';
 import { buildLeverBeam, BEAM } from '../apparatus/lever-beam.js';
 import { buildHookWeight, WEIGHT, HOOK, eyeCenterY } from '../apparatus/hook-weight.js';
+import { buildSpringScale } from '../apparatus/spring-scale.js';
 
 const AMBER = 0xf0a63a;
 const CYAN = 0x48cfe0;
@@ -11,6 +12,7 @@ const EYE = -eyeCenterY(-BEAM.hangDrop);                            // 羊眼中
 const HANG = HOOK.arcR - HOOK.wireR + HOOK.eyeR - HOOK.eyeWireR;    // 羊眼中心到挂点的距离（cm）
 const fmt = (v, d) => String(Number(v.toFixed(d)));
 const nearestHole = (v) => sim.HOLES.reduce((b, h) => (Math.abs(h - v) < Math.abs(b - v) ? h : b), sim.HOLES[0]);
+const holeLabel = (h, sgn, scaleOn) => `${sgn < 0 ? '左' : '右'}侧挂孔 ${h} cm（${scaleOn ? '单击：把测力计挂钩移到这个孔' : '单击：挂到这里；再点：加一个；右键：减一个'}）`;
 
 export default {
   id: 'lever',
@@ -33,6 +35,8 @@ export default {
     { path: 'ops.left.pos', label: '左侧位置', kind: 'choice', options: sim.HOLES, unit: 'cm' },
     { path: 'ops.right.n', label: '右侧钩码', kind: 'stepper', min: 0, max: sim.MAX_WEIGHTS, step: 1 },
     { path: 'ops.right.pos', label: '右侧位置', kind: 'choice', options: sim.HOLES, unit: 'cm' },
+    { path: 'ops.scale.on', label: '用弹簧测力计拉右侧', kind: 'toggle' },
+    { path: 'ops.scale.pos', label: '测力计作用点', kind: 'choice', options: sim.HOLES, unit: 'cm' },
   ],
   table: {
     columns: [
@@ -99,16 +103,18 @@ export default {
     }
 
     // ── 挂孔：单击加钩码，右键或 Shift+单击减 ──
+    const rightHoles = [];                                         // 测力计启用时右侧挂孔改选作用点，提示文字跟着换
     for (const h of sim.HOLES) {
       for (const sgn of [-1, 1]) {
         const side = sgn < 0 ? 'left' : 'right';
         for (const face of [1, -1]) {
           const disc = proxy(new THREE.CircleGeometry(0.62, 16), beam, sgn * h, BEAM.holeY, face * (BEAM.thick / 2 + 0.06));
           if (face < 0) disc.rotation.y = Math.PI;
-          ctx.hotspot({
+          const hs = ctx.hotspot({
             object: disc, kind: 'click', priority: 1,
-            label: `${sgn < 0 ? '左' : '右'}侧挂孔 ${h} cm（单击：挂到这里；再点：加一个；右键：减一个）`,
+            label: holeLabel(h, sgn, false),
             onClick(s, ev) {
+              if (sgn > 0 && s.ops.scale.on) { s.ops.scale.pos = h; return; }   // 测力计启用：右侧挂孔选作用点
               const w = s.ops[side];
               if (ev.button === 2 || ev.shiftKey) {
                 w.n = Math.max(0, w.n - 1);
@@ -120,6 +126,7 @@ export default {
               }
             },
           });
+          if (sgn > 0) rightHoles.push({ hs, h });
         }
       }
     }
@@ -159,6 +166,31 @@ export default {
       bars[side] = bar;
     }
     let annotations = true;
+    let holeTipOn = false;
+
+    // ── 弹簧测力计 ──
+    const scale = buildSpringScale();
+    scale.visible = false;
+    group.add(scale);
+    // 命中代理用贴在 z = 0 平面上的圆片（不用球）：拖拽平面正好是器材所在的竖直面，拉环不会因为视差而跳动
+    const ringHits = new THREE.Group();
+    for (const face of [1, -1]) {
+      const disc = proxy(new THREE.CircleGeometry(1.4, 20), ringHits, 0, 0, 0);
+      if (face < 0) disc.rotation.y = Math.PI;
+    }
+    scale.userData.ring.add(ringHits);
+    ctx.hotspot({
+      object: ringHits, kind: 'drag', plane: 'xy', priority: 3, label: '测力计拉环（拖动改变拉力的大小和方向）',
+      onDrag(s, { point }) { s.ops.scale.hx = point.x; s.ops.scale.hy = point.y; },
+    });
+    // 作用线（细长条）与力臂（支点到作用线的垂线）
+    const lineMat = new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.55 });
+    const armMat = new THREE.MeshBasicMaterial({ color: AMBER });
+    const actionLine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), lineMat);
+    const armLine = new THREE.Mesh(new THREE.BoxGeometry(1, 0.14, 0.2), armMat);
+    actionLine.castShadow = armLine.castShadow = false;
+    actionLine.visible = armLine.visible = false;
+    group.add(actionLine, armLine);
 
     /** 某侧挂点的世界坐标：羊眼中心随尺身转动，挂点在羊眼最低点 */
     function hangPoint(s, side, sgn) {
@@ -180,10 +212,45 @@ export default {
           items.forEach((m, i) => { m.visible = i < w.n; m.position.y = -i * WEIGHT.pitch; });
         }
         const bar = bars[side];
-        bar.visible = annotations && w.n > 0;
+        bar.visible = annotations && w.n > 0 && !(side === 'right' && s.ops.scale.on);
         const from = Math.min(1.5, w.pos);                 // 色条从刀鞍板外沿起画，别埋进钢鞍板里
         bar.scale.x = Math.max(0.001, w.pos - from);
         bar.position.x = sgn * (w.pos + from) / 2;
+      }
+
+      // 测力计
+      const sf = sim.scaleForce(s);
+      scale.visible = !!sf;
+      if (s.ops.scale.on !== holeTipOn) {                         // 右侧挂孔的用途变了，悬停提示跟着换
+        holeTipOn = s.ops.scale.on;
+        for (const { hs, h } of rightHoles) hs.label = holeLabel(h, 1, holeTipOn);
+      }
+      actionLine.visible = armLine.visible = false;
+      if (sf) {
+        const hookX = sf.px * 100;                             // 挂钩点（世界坐标，cm）
+        const hookY = sim.PIVOT_Y + sf.py * 100;
+        const d = Math.hypot(s.ops.scale.hx - hookX, s.ops.scale.hy - hookY);
+        scale.position.set(hookX, hookY, 0);
+        if (sf.F > 0) {
+          scale.rotation.z = Math.atan2(sf.ux, -sf.uy);          // 筒身（局部 −Y）指向拉环
+          scale.userData.setExtension(sf.F);                      // 1 N/cm
+          if (annotations) {
+            actionLine.visible = true;
+            actionLine.position.set(hookX + sf.ux * d * 0.5, hookY + sf.uy * d * 0.5, 0.4);
+            actionLine.scale.y = d;
+            actionLine.rotation.z = Math.atan2(sf.ux, -sf.uy);
+            const foot = sf.px * sf.uy - sf.py * sf.ux;            // 支点到作用线的有向距离（m）
+            const fx = sf.uy * foot, fy = -sf.ux * foot;           // 垂足（相对支点，m）
+            armLine.visible = true;
+            armLine.scale.x = Math.max(0.001, sf.arm * 100);
+            armLine.position.set(fx * 50, sim.PIVOT_Y + fy * 50, 0.45);
+            armLine.rotation.z = Math.atan2(fy, fx);
+          }
+        } else {
+          // 拉环比测力计原长还近：没有拉力，测力计从挂钩自然下垂，不画作用线与力臂
+          scale.rotation.z = 0;
+          scale.userData.setExtension(0);
+        }
       }
     }
 
@@ -197,12 +264,22 @@ export default {
     function labels(s) {
       const r = Object.fromEntries(ctx.readouts().map((x) => [x.key, x]));
       const out = [];
-      for (const [side, sgn, fk, lk] of [['left', -1, 'F1', 'l1'], ['right', 1, 'F2', 'l2']]) {
-        const w = s.ops[side];
-        if (!w.n) continue;
-        const p = hangPoint(s, side, sgn);
-        out.push({ id: fk, text: `${r[fk].label} = ${fmt(r[fk].value, 2)} ${r[fk].unit}`, position: new THREE.Vector3(p.x, p.y - (w.n - 1) * WEIGHT.pitch + WEIGHT.bottomY - 0.9, 0) });
-        out.push({ id: lk, text: `${r[lk].label} = ${fmt(r[lk].value, 1)} ${r[lk].unit}`, position: beamPoint(s, (sgn * w.pos) / 2, BEAM.top + 1.1) });
+      const sf = sim.scaleForce(s);
+      const left = s.ops.left;
+      if (left.n) {
+        const p = hangPoint(s, 'left', -1);
+        out.push({ id: 'F1', text: `${r.F1.label} = ${fmt(r.F1.value, 2)} ${r.F1.unit}`, position: new THREE.Vector3(p.x, p.y - (left.n - 1) * WEIGHT.pitch + WEIGHT.bottomY - 0.9, 0) });
+        out.push({ id: 'l1', text: `${r.l1.label} = ${fmt(r.l1.value, 1)} ${r.l1.unit}`, position: beamPoint(s, -left.pos / 2, BEAM.top + 1.1) });
+      }
+      if (sf) {
+        const foot = sf.px * sf.uy - sf.py * sf.ux;
+        out.push({ id: 'F2', text: `${r.F2.label} = ${fmt(r.F2.value, 1)} ${r.F2.unit}`, position: new THREE.Vector3(sf.px * 100 + sf.ux * 6 + 2.4, sim.PIVOT_Y + sf.py * 100 + sf.uy * 6, 0) });
+        out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: new THREE.Vector3(sf.uy * foot * 50, sim.PIVOT_Y - sf.ux * foot * 50 + 1.1, 0) });
+      } else if (s.ops.right.n) {
+        const right = s.ops.right;
+        const p = hangPoint(s, 'right', 1);
+        out.push({ id: 'F2', text: `${r.F2.label} = ${fmt(r.F2.value, 2)} ${r.F2.unit}`, position: new THREE.Vector3(p.x, p.y - (right.n - 1) * WEIGHT.pitch + WEIGHT.bottomY - 0.9, 0) });
+        out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: beamPoint(s, right.pos / 2, BEAM.top + 1.1) });
       }
       return out;
     }
