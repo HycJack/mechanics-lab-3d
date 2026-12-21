@@ -41,6 +41,24 @@ try {
     const tick = () => (n-- > 0 ? requestAnimationFrame(tick) : res());
     tick();
   }), n);
+  /**
+   * 数图线画布上的「墨迹」：接近数据点颜色 #f0a63a 的像素数、接近拟合线颜色 #48cfe0 的像素数（每通道 ±40）。
+   * 不能数「非透明像素」：drawChart 会先给图框铺一层 rgba(255,255,255,0.022) 的底色，那也是非透明的，
+   * 少画了数据点、没画拟合线也会通过；只数这两种颜色才是真的画了。
+   */
+  const chartInk = () => page.$eval('#data-chart', (c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let points = 0;
+    let fit = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      if (Math.abs(r - 240) <= 40 && Math.abs(g - 166) <= 40 && Math.abs(b - 58) <= 40) points++;
+      if (Math.abs(r - 72) <= 40 && Math.abs(g - 207) <= 40 && Math.abs(b - 224) <= 40) fit++;
+    }
+    return { points, fit };
+  });
 
   // 首页
   const cards = await page.$$eval('.card', (els) => els.map((e) => ({ id: e.dataset.id, disabled: e.disabled })));
@@ -136,12 +154,8 @@ try {
   await page.click('#btn-data');
   check('数据表 1 行', (await page.$$eval('#data-tbody tr', (els) => els.length)) === 1);
   await frames(2);   // 图线是下一帧才画的
-  check('图线已画出', await page.$eval('#data-chart', (c) => {
-    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-    let n = 0;
-    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
-    return n > 2000;
-  }));
+  const ink1 = await chartInk();
+  check('图线已画出', ink1.points > 0, `数据点像素 ${ink1.points}，拟合线像素 ${ink1.fit}（只有一个点，不该有拟合线）`);
   await page.screenshot({ path: path.join(root, 'shots/app-data.png') });
   await page.click('#data-close');
   check('结论：数据不足', (await page.click('#btn-conclude'), await page.$eval('#conclusion', (e) => e.textContent)).includes('不足 3 组'));
@@ -167,7 +181,6 @@ try {
   check('重置：钩码清零，g 保留', (await lab(() => { const r = window.__lab.app.runtime; return r.getControl('ops.left.n') === 0 && r.getControl('ops.right.n') === 0 && r.getControl('params.g') === 10; })) === true);
 
   // ── 完整学生流程：3D 操作 + 面板 + 记录 + 结论 + 存档 ──
-  const status = () => lab(() => window.__lab.app.runtime.readouts().find((x) => x.key === 'status').text);
   const screenOf = (name, offset = [0, 0, 0]) => lab((name, offset) => window.__lab.app.screenOf(name, offset), name, offset);
   const drag = async (from, to) => {
     await page.mouse.move(from.x, from.y);
@@ -229,35 +242,42 @@ try {
   check('得出结论：数据支持杠杆的平衡条件', concl.ok && concl.text.includes('F₁l₁ = F₂l₂'), concl.text);
   await page.screenshot({ path: path.join(root, 'shots/app-conclusion.png') });
 
-  // 三组数据的三点图与拟合线：打开数据弹窗看图（判据与前面的「图线已画出」相同）
+  // 三组数据的三点图与拟合线：打开数据弹窗看图（只数点与线的墨迹，见 chartInk）
   await page.click('#btn-data');
   await frames(2);   // 图线是下一帧才画的
-  check('三点图与拟合线已画出', await page.$eval('#data-chart', (c) => {
-    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-    let n = 0;
-    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
-    return n > 2000;
-  }));
+  const ink3 = await chartInk();
+  check('三点图与拟合线已画出', ink3.points > 0 && ink3.fit > 0, `数据点像素 ${ink3.points}，拟合线像素 ${ink3.fit}`);
   await page.screenshot({ path: path.join(root, 'shots/app-data-fit.png') });
   await page.click('#data-close');
 
-  // 存档：刷新后恢复
+  // 存档：刷新后恢复（先把 g 改成 9.8，让「参数」这一半也真的被测到）
+  await lab(() => window.__lab.app.runtime.setControl('params.g', 9.8));
   const before = await lab(() => JSON.stringify(window.__lab.app.runtime.serialize()));
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.waitForFunction('window.__ready === true', { timeout: 180000 });
   const after = await lab(() => JSON.stringify(window.__lab.app.runtime.serialize()));
-  check('刷新后存档恢复（参数、操作、记录、步骤）', before === after, `${before.slice(0, 120)} … ${after.slice(0, 120)}`);
+  check('刷新后存档恢复（参数、操作、记录、步骤）', before === after, before === after ? '刷新前后 serialize() 逐字节相同' : `before ${before} ｜ after ${after}`);
 
   // 离开再回来：热点不叠加、模型不重复
+  await lab(() => { window.__oldPointer = window.__lab.app.pointer; });
   await page.click('#btn-back');
   await page.click('.card[data-id="lever"]');
   await frames(2);   // 刚进来时相机矩阵还没刷新（setView 只改了 position，要渲染一帧才更新），等两帧再按屏幕坐标点挂孔
   await lab(() => { const r = window.__lab.app.runtime; r.setControl('ops.left.n', 0); r.setControl('ops.right.n', 0); });
-  await hole(-15);
+  const p = await screenOf('[-15,-3.35,0.36]');
+  // 旧指针必须真的失效：它绑的是上一次会话的热点（对象已移出场景），按同一坐标拾取应当什么都拾不到
+  const stale = await lab((p) => {
+    const old = window.__oldPointer;
+    const cur = window.__lab.app.pointer;
+    return { same: old === cur, oldHits: old ? old.pick({ clientX: p.x, clientY: p.y }) !== null : null };
+  }, p);
+  check('重进后旧指针已失效', stale.same === false && stale.oldHits === false, JSON.stringify(stale));
+  await page.mouse.click(p.x, p.y);
   check('重进后点一次挂孔只加一个钩码', (await lab(() => window.__lab.app.runtime.getControl('ops.left.n'))) === 1);
   check('场景里只有一个杠杆模型', (await lab(() => window.__lab.stage.scene.children.filter((c) => c.name === 'lever').length)) === 1);
 
   // 小窗口：面板不挡画面中心，浮标不出界、不压在面板上
+  await hole(20);   // 右侧也挂一个：让 F₂、l₂ 两个浮标也出现，否则下面两条浮标检查只覆盖左半边
   await page.setViewport({ width: 900, height: 600, deviceScaleFactor: 1 });
   await frames(2);   // 视口变了要渲染一帧：画面重新居中、浮标重新定位
   const geo = await lab(() => {
@@ -266,8 +286,9 @@ try {
     return { panelW: panel.width, vw: innerWidth, vh: innerHeight, panel: [panel.left, panel.top, panel.right, panel.bottom], tags: tags.map((r) => [r.left, r.top, r.right, r.bottom]) };
   });
   check('小窗口：面板宽度不超过窗口的 40%', geo.panelW <= geo.vw * 0.4, `panel ${geo.panelW} / ${geo.vw}`);
-  check('小窗口：浮标都在窗口内', geo.tags.length > 0 && geo.tags.every(([l, t, r, b]) => l >= 0 && t >= 0 && r <= geo.vw && b <= geo.vh), JSON.stringify(geo.tags));
-  check('小窗口：浮标不压在右侧面板上', geo.tags.every(([l, t, r, b]) => r <= geo.panel[0] || l >= geo.panel[2] || b <= geo.panel[1] || t >= geo.panel[3]), `${JSON.stringify(geo.tags)} vs 面板 ${JSON.stringify(geo.panel)}`);
+  check('小窗口：浮标都在窗口内', geo.tags.length >= 4 && geo.tags.every(([l, t, r, b]) => l >= 0 && t >= 0 && r <= geo.vw && b <= geo.vh), `${geo.tags.length} 个浮标 ${JSON.stringify(geo.tags)}`);
+  check('小窗口：浮标不压在右侧面板上', geo.tags.length >= 4 && geo.tags.every(([l, t, r, b]) => r <= geo.panel[0] || l >= geo.panel[2] || b <= geo.panel[1] || t >= geo.panel[3]), `${JSON.stringify(geo.tags)} vs 面板 ${JSON.stringify(geo.panel)}`);
+  check('浮标层叠在面板之下', await lab(() => Number(getComputedStyle(document.getElementById('labels')).zIndex) < Number(getComputedStyle(document.getElementById('panel')).zIndex)));
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
 
   // 返回
