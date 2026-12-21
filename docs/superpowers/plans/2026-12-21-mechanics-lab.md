@@ -1577,8 +1577,11 @@ const _v = new THREE.Vector3();
 /** 对象及其所有祖先是否可见、且仍挂在场景里（隐藏或已移除的热点不参与拾取） */
 function isShown(obj, scene) {
   let o = obj;
-  for (; o; o = o.parent) if (!o.visible) return false;
-  return o === scene;
+  for (; o; o = o.parent) {
+    if (!o.visible) return false;
+    if (o === scene) return true;
+  }
+  return false;
 }
 
 export class Pointer {
@@ -2074,6 +2077,50 @@ try {
   await drag(b, { x: b.x + 60, y: b.y - 30 });
   check('隐藏的热点拖不动', JSON.stringify(await ops()) === JSON.stringify(before));
   await page.evaluate(() => { window.__bench.view.group.getObjectByName('blockB').visible = true; });
+
+  // 隐藏的后代不参与拾取：把蓝色块挂到一个可见的组上、组注册为单击热点，再把蓝色块本身隐藏
+  await page.evaluate(() => {
+    const { THREE, view, hotspots } = window.__bench;
+    const block = view.group.getObjectByName('blockB');
+    const holder = new THREE.Group();
+    holder.add(block);
+    view.group.add(holder);
+    hotspots.push({ object: holder, kind: 'click', label: '临时热点', onClick: (s) => { s.ops.clicks++; } });
+    block.visible = false;
+  });
+  const hb = await screenOf('blockB');
+  await page.mouse.click(hb.x, hb.y);
+  check('隐藏的后代不参与拾取', (await ops()).clicks === 3);
+
+  // 已移出场景的热点不参与拾取
+  const rb = await screenOf('blockB');
+  await page.evaluate(() => {
+    const { view, hotspots } = window.__bench;
+    hotspots.pop();
+    view.group.getObjectByName('blockB').removeFromParent();
+  });
+  const detached = await ops();
+  await drag(rb, { x: rb.x + 60, y: rb.y - 30 });
+  check('已移出场景的热点拖不动', JSON.stringify(await ops()) === JSON.stringify(detached));
+
+  // 第二根手指被忽略：按住木块时，另一根手指点按钮不算点击
+  const a2 = await screenOf('blockA');
+  await page.mouse.move(a2.x, a2.y);
+  await page.mouse.down();
+  await page.evaluate((p) => {
+    const c = document.getElementById('c');
+    c.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, clientX: p.x, clientY: p.y, button: 0, bubbles: true }));
+    c.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, clientX: p.x, clientY: p.y, button: 0, bubbles: true }));
+  }, btn);
+  await page.mouse.up();
+  check('第二根手指被忽略', (await ops()).clicks === 3);
+
+  // 窗口失焦按取消收尾：按下不松手就失焦，不算点击，随后的松开也不起作用
+  await page.mouse.move(btn.x, btn.y);
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  check('失焦不算点击', (await ops()).clicks === 3 && (await page.evaluate(() => window.__bench.pointer.down)) === null);
 
   // 悬停提示；离开画布后消失
   const a = await screenOf('blockA');
