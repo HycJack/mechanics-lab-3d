@@ -181,8 +181,9 @@ export default {
         }
         const bar = bars[side];
         bar.visible = annotations && w.n > 0;
-        bar.scale.x = Math.max(0.001, w.pos);
-        bar.position.x = (sgn * w.pos) / 2;
+        const from = Math.min(1.5, w.pos);                 // 色条从刀鞍板外沿起画，别埋进钢鞍板里
+        bar.scale.x = Math.max(0.001, w.pos - from);
+        bar.position.x = sgn * (w.pos + from) / 2;
       }
     }
 
