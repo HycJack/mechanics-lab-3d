@@ -1946,7 +1946,21 @@ try {
     await page.mouse.move(to.x, to.y, { steps: 12 });
     await page.mouse.up();
   };
-  const near = (a, b, tol = 0.15) => Math.abs(a - b) <= tol;
+  /** 按住物体，拖到"实际抓取点 + 世界偏移"对应的屏幕位置再松手 */
+  const dragBy = async (name, offset) => {
+    const from = await screenOf(name);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    const to = await page.evaluate((offset) => {
+      const { THREE, stage, pointer } = window.__bench;
+      const v = pointer.down.grab.clone().add(new THREE.Vector3(...offset)).project(stage.camera);
+      const r = stage.renderer.domElement.getBoundingClientRect();
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    }, offset);
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+  };
+  const near = (a, b, tol = 0.08) => Math.abs(a - b) <= tol;
 
   // 单击
   const btn = await screenOf('button', [0, 1.2, 0]);
@@ -1954,16 +1968,16 @@ try {
   await page.mouse.click(btn.x, btn.y);
   check('单击按钮两次 → clicks = 2', (await ops()).clicks === 2);
 
-  // 三种拖拽平面：各拖 3 cm
-  await drag(await screenOf('blockA'), await screenOf('blockA', [3, 0, 0]));
+  // 三种拖拽平面：各拖 3 cm（从实际抓取点算起）
+  await dragBy('blockA', [3, 0, 0]);
   check('水平面拖拽 3 cm', near((await ops()).x, 3), `x = ${(await ops()).x}`);
-  await drag(await screenOf('blockB'), await screenOf('blockB', [0, 3, 0]));
+  await dragBy('blockB', [0, 3, 0]);
   check('竖直面拖拽 3 cm', near((await ops()).y, 3), `y = ${(await ops()).y}`);
-  await drag(await screenOf('ball'), await screenOf('ball', [3, 0, 0]));
+  await dragBy('ball', [3, 0, 0]);
   check('正对相机平面拖拽 3 cm', near((await ops()).v, 3), `v = ${(await ops()).v}`);
 
   // 拖拽后再拖：位移是增量的
-  await drag(await screenOf('blockA'), await screenOf('blockA', [2, 0, 0]));
+  await dragBy('blockA', [2, 0, 0]);
   check('再次拖拽 2 cm → 累计 5 cm', near((await ops()).x, 5), `x = ${(await ops()).x}`);
 
   // 移动不足 4 px 仍算点击；拖走不算
@@ -4333,9 +4347,15 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
     const scale = buildSpringScale();
     scale.visible = false;
     group.add(scale);
-    const ringHit = proxy(new THREE.SphereGeometry(1.4, 12, 8), scale.userData.ring, 0, 0, 0);
+    // 命中代理用贴在 z = 0 平面上的圆片（不用球）：拖拽平面正好是器材所在的竖直面，拉环不会因为视差而跳动
+    const ringHits = new THREE.Group();
+    for (const face of [1, -1]) {
+      const disc = proxy(new THREE.CircleGeometry(1.4, 20), ringHits, 0, 0, 0);
+      if (face < 0) disc.rotation.y = Math.PI;
+    }
+    scale.userData.ring.add(ringHits);
     ctx.hotspot({
-      object: ringHit, kind: 'drag', plane: 'xy', priority: 3, label: '测力计拉环（拖动改变拉力的大小和方向）',
+      object: ringHits, kind: 'drag', plane: 'xy', priority: 3, label: '测力计拉环（拖动改变拉力的大小和方向）',
       onDrag(s, { point }) { s.ops.scale.hx = point.x; s.ops.scale.hy = point.y; },
     });
     // 作用线（细长条）与力臂（支点到作用线的垂线）
