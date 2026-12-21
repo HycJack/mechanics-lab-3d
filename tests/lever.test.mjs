@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as lever from '../src/sim/lever.js';
+
+const H = 1 / 240;
+/** 推进 seconds 秒（固定步长），返回状态 */
+const settle = (s, seconds = 8) => {
+  for (let i = 0; i < Math.round(seconds / H); i++) lever.step(s, H);
+  return s;
+};
+/** 造一个状态：ops 与默认值合并后过 sanitize；nutL = -2 表示已用一个螺母调平 */
+const make = (ops = {}, params = {}) => {
+  const s = lever.createState();
+  Object.assign(s.params, params);
+  s.ops = { ...s.ops, ...ops, left: { ...s.ops.left, ...(ops.left || {}) }, right: { ...s.ops.right, ...(ops.right || {}) } };
+  lever.sanitize(s);
+  return s;
+};
+const level = (ops = {}) => make({ nutL: -1.5, nutR: -1.5, ...ops });   // 两个螺母各左移 1.5 cm → 调平
+const val = (s, key) => lever.readouts(s).find((r) => r.key === key).value;
+const DEG = Math.PI / 180;
+
+test('初始状态：右端偏重，向右倾斜约 8.5°', () => {
+  const s = settle(make());
+  assert.equal(lever.status(s), '右端下沉');
+  assert.ok(Math.abs(s.dyn.theta + 8.5 * DEG) < 0.4 * DEG, `θ = ${s.dyn.theta / DEG}`);
+  assert.equal(s.dyn.omega, 0);
+});
+
+test('调平螺母：nutL + nutR = −3 cm 时平衡', () => {
+  for (const [l, r] of [[-1.5, -1.5], [-2, -1], [-1, -2]]) {
+    const s = settle(make({ nutL: l, nutR: r }));
+    assert.equal(lever.status(s), '平衡', `nutL=${l} nutR=${r}`);
+    assert.ok(Math.abs(s.dyn.theta) < 0.5 * DEG);
+  }
+  assert.equal(lever.status(settle(make({ nutL: -2, nutR: 0 }))), '右端下沉');
+  assert.equal(lever.status(settle(make({ nutL: -2, nutR: -2 }))), '左端下沉');
+});
+
+test('平衡条件：F₁l₁ = F₂l₂ 时杠杆回到水平', () => {
+  for (const [left, right] of [
+    [{ n: 2, pos: 10 }, { n: 1, pos: 20 }],
+    [{ n: 4, pos: 5 }, { n: 1, pos: 20 }],
+    [{ n: 2, pos: 15 }, { n: 3, pos: 10 }],
+    [{ n: 1, pos: 10 }, { n: 2, pos: 5 }],
+  ]) {
+    const s = settle(level({ left, right }));
+    assert.equal(lever.status(s), '平衡', JSON.stringify([left, right]));
+    assert.ok(Math.abs(s.dyn.theta) < 0.5 * DEG);
+    assert.ok(Math.abs(val(s, 'M1') - val(s, 'M2')) < 1e-9);
+  }
+});
+
+test('不平衡：力矩大的一端下沉，差大了沉到限位', () => {
+  let s = settle(level({ left: { n: 1, pos: 10 }, right: { n: 1, pos: 15 } }));
+  assert.equal(lever.status(s), '右端下沉');
+  assert.ok(s.dyn.theta < -0.5 * DEG && s.dyn.theta > -lever.THETA_MAX);
+  s = settle(level({ left: { n: 2, pos: 15 }, right: { n: 1, pos: 20 } }));
+  assert.equal(lever.status(s), '左端下沉');
+  s = settle(level({ left: { n: 4, pos: 25 }, right: { n: 0, pos: 10 } }));
+  assert.equal(lever.status(s), '左端下沉');
+  assert.ok(Math.abs(s.dyn.theta - lever.THETA_MAX) < 1e-9);
+});
+
+test('稳定平衡：轻推后晃几下回到水平', () => {
+  const s = level({ left: { n: 2, pos: 10 }, right: { n: 1, pos: 20 } });
+  s.dyn.theta = 0.1;
+  settle(s);
+  assert.equal(lever.status(s), '平衡');
+  assert.ok(Math.abs(s.dyn.theta) < 0.5 * DEG);
+});
+
+test('摩擦带：力矩差小于 0.0005 N·m 时停在水平；稍大就偏一点', () => {
+  const s = level();
+  s.ops.nutR = -1.58;                // 绕过 sanitize：力矩差约 0.0004 N·m
+  settle(s);
+  assert.equal(lever.status(s), '平衡');
+  assert.ok(Math.abs(s.dyn.theta) < 0.5 * DEG);
+  const t = level();
+  t.ops.nutR = -1;                   // 力矩差约 0.0025 N·m
+  settle(t);
+  assert.equal(lever.status(t), '右端下沉');
+  assert.ok(Math.abs(t.dyn.theta) > 0.5 * DEG && Math.abs(t.dyn.theta) < 3 * DEG);
+});
+
+test('held：轻推拖动期间不推进', () => {
+  const s = make();
+  s.dyn.held = true;
+  settle(s, 1);
+  assert.equal(s.dyn.theta, 0);
+  assert.equal(s.t, 0);
+});
+
+test('读数与记录：F、l、F·l、状态', () => {
+  const s = settle(level({ left: { n: 2, pos: 10 }, right: { n: 1, pos: 20 } }));
+  assert.equal(val(s, 'F1'), 1);
+  assert.equal(val(s, 'l1'), 10);
+  assert.equal(val(s, 'F2'), 0.5);
+  assert.equal(val(s, 'l2'), 20);
+  assert.equal(val(s, 'M1'), 10);
+  assert.equal(val(s, 'M2'), 10);
+  assert.equal(lever.readouts(s).find((r) => r.key === 'status').text, '平衡');
+  const row = lever.capture(s);
+  assert.deepEqual(row, { F1: 1, l1: 10, F2: 0.5, l2: 20, M1: 10, M2: 10, status: '平衡', mode: 'weights' });
+  assert.deepEqual(lever.capture(s, true), row);     // 钩码模式没有带分度的读数，噪声不改变结果
+});
+
+test('读数：g = 9.8 时钩码重按 0.49 N 计', () => {
+  const s = level({ left: { n: 3, pos: 5 } });
+  Object.assign(s.params, { g: 9.8 });
+  assert.ok(Math.abs(val(s, 'F1') - 1.47) < 1e-9);
+});
+
+test('结论：三个平衡且 F、l 有变化的组 → 通过', () => {
+  const rows = [
+    [2, 10, 1, 20],
+    [3, 10, 2, 15],
+    [4, 5, 1, 20],
+  ].map(([ln, lp, rn, rp]) => lever.capture(settle(level({ left: { n: ln, pos: lp }, right: { n: rn, pos: rp } }))));
+  const c = lever.conclude(rows);
+  assert.equal(c.ok, true);
+  assert.match(c.text, /F₁l₁ = F₂l₂/);
+});
+
+test('结论：不足 3 组 / F 或 l 没变化 / 偏差过大 / 混有不平衡的组', () => {
+  const rows = [
+    [2, 10, 1, 20],
+    [3, 10, 2, 15],
+    [4, 5, 1, 20],
+  ].map(([ln, lp, rn, rp]) => lever.capture(settle(level({ left: { n: ln, pos: lp }, right: { n: rn, pos: rp } }))));
+  const bad = { F1: 1, l1: 10, F2: 0.5, l2: 15, M1: 10, M2: 7.5, status: '平衡', mode: 'weights' };
+  const unbalanced = { ...rows[0], status: '右端下沉' };
+
+  assert.equal(lever.conclude(rows.slice(0, 2)).ok, false);
+  assert.match(lever.conclude(rows.slice(0, 2)).text, /不足 3 组/);
+  assert.equal(lever.conclude([rows[0], rows[0], rows[0]]).ok, false);
+  assert.match(lever.conclude([rows[0], rows[0], rows[0]]).text, /没有变化/);
+  assert.equal(lever.conclude([rows[0], rows[2], bad]).ok, false);
+  assert.match(lever.conclude([rows[0], rows[2], bad]).text, /第 3 组/);
+  assert.equal(lever.conclude([]).ok, false);
+  const mixed = lever.conclude([...rows, unbalanced]);
+  assert.equal(mixed.ok, true);
+  assert.match(mixed.text, /另有 1 组不平衡/);
+});
+
+test('sanitize：越界夹回、吸附、非法值回默认', () => {
+  const s = make({ nutL: 7, nutR: -9, left: { n: 9, pos: 23 }, right: { n: -2, pos: 12 } });
+  assert.equal(s.ops.nutL, 2);
+  assert.equal(s.ops.nutR, -2);
+  assert.equal(s.ops.left.n, 4);
+  assert.equal(s.ops.left.pos, 25);
+  assert.equal(s.ops.right.n, 0);
+  assert.equal(s.ops.right.pos, 10);
+  assert.equal(make({ nutL: 0.3 }).ops.nutL, 0.5);
+  assert.equal(make({ nutL: 0.2 }).ops.nutL, 0);
+  assert.equal(make({ left: { n: 2.6, pos: 12.4 } }).ops.left.n, 3);
+  assert.equal(make({ left: { n: 2.6, pos: 12.4 } }).ops.left.pos, 10);
+  const bad = make({ nutL: NaN, left: { n: NaN, pos: NaN } });
+  assert.equal(bad.ops.nutL, 0);
+  assert.equal(bad.ops.left.n, 0);
+  assert.equal(bad.ops.left.pos, 5);
+});
+
+test('reset：器材恢复原状，参数保留', () => {
+  const s = settle(level({ left: { n: 3, pos: 15 }, right: { n: 2, pos: 10 } }), 1);
+  Object.assign(s.params, { g: 9.8 });
+  lever.reset(s);
+  assert.deepEqual(s.ops, lever.createState().ops);
+  assert.deepEqual(s.dyn, { theta: 0, omega: 0, held: false });
+  assert.equal(s.t, 0);
+  assert.equal(s.params.g, 9.8);
+});
+
+test('数值保护：出现非有限值时保持上一状态', () => {
+  const s = make();
+  s.dyn.theta = NaN;
+  assert.doesNotThrow(() => lever.step(s, H));
+  assert.ok(Number.isNaN(s.dyn.theta));
+  assert.equal(s.t, 0);
+});
