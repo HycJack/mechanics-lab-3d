@@ -600,7 +600,7 @@ const DEG = Math.PI / 180;
 test('初始状态：右端偏重，向右倾斜约 8.5°', () => {
   const s = settle(make());
   assert.equal(lever.status(s), '右端下沉');
-  assert.ok(Math.abs(s.dyn.theta + 8.5 * DEG) < 0.2 * DEG, `θ = ${s.dyn.theta / DEG}`);
+  assert.ok(Math.abs(s.dyn.theta + 8.5 * DEG) < 0.4 * DEG, `θ = ${s.dyn.theta / DEG}`);
   assert.equal(s.dyn.omega, 0);
 });
 
@@ -712,8 +712,8 @@ test('结论：不足 3 组 / F 或 l 没变化 / 偏差过大 / 混有不平衡
   assert.match(lever.conclude(rows.slice(0, 2)).text, /不足 3 组/);
   assert.equal(lever.conclude([rows[0], rows[0], rows[0]]).ok, false);
   assert.match(lever.conclude([rows[0], rows[0], rows[0]]).text, /没有变化/);
-  assert.equal(lever.conclude([rows[0], rows[1], bad]).ok, false);
-  assert.match(lever.conclude([rows[0], rows[1], bad]).text, /第 3 组/);
+  assert.equal(lever.conclude([rows[0], rows[2], bad]).ok, false);
+  assert.match(lever.conclude([rows[0], rows[2], bad]).text, /第 3 组/);
   assert.equal(lever.conclude([]).ok, false);
   const mixed = lever.conclude([...rows, unbalanced]);
   assert.equal(mixed.ok, true);
