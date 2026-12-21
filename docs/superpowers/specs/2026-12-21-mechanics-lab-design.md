@@ -154,7 +154,7 @@ export default {
 
   table: {
     columns: [{ key: 'F1', label: 'F₁', unit: 'N', digits: 2 } /* … */],
-    capture: (s) => sim.capture(s),
+    capture: (s, noise) => sim.capture(s, noise),
   },
   charts: [{ title: 'F₁l₁ – F₂l₂', x: 'M2', y: 'M1', fit: 'origin', xLabel: 'F₂l₂ / (N·cm)', yLabel: 'F₁l₁ / (N·cm)' }],
   conclude: (rows) => sim.conclude(rows),
