@@ -72,13 +72,22 @@ try {
   await page.mouse.click(btn.x, btn.y);
   check('单击按钮两次 → clicks = 2', (await ops()).clicks === 2);
 
-  // 三种拖拽平面：各拖 3 cm（从实际抓取点算起）
-  await dragBy('blockA', [3, 0, 0]);
-  check('水平面拖拽 3 cm', near((await ops()).x, 3), `x = ${(await ops()).x}`);
-  await dragBy('blockB', [0, 3, 0]);
-  check('竖直面拖拽 3 cm', near((await ops()).y, 3), `y = ${(await ops()).y}`);
-  await dragBy('ball', [3, 0, 0]);
-  check('正对相机平面拖拽 3 cm', near((await ops()).v, 3), `v = ${(await ops()).v}`);
+  // 三种拖拽平面：各拖一个只属于自己平面的位移（从实际抓取点算起），两个分量都要对
+  await dragBy('blockA', [3, 0, 2]);
+  let o = await ops();
+  check('水平面拖拽 (3, 0, 2)', near(o.x, 3) && near(o.z, 2), `x = ${o.x}, z = ${o.z}`);
+  await dragBy('blockB', [2, 3, 0]);
+  o = await ops();
+  check('竖直面拖拽 (2, 3, 0)', near(o.bx, 2) && near(o.y, 3), `bx = ${o.bx}, y = ${o.y}`);
+  const inView = await page.evaluate(() => {
+    const { THREE, stage } = window.__bench;
+    const n = stage.camera.getWorldDirection(new THREE.Vector3());
+    const v = new THREE.Vector3(0, -n.z, n.y).normalize().multiplyScalar(3);   // 相机平面内、与视线垂直的 3 cm
+    return [v.x, v.y, v.z];
+  });
+  await dragBy('ball', inView);
+  o = await ops();
+  check('正对相机平面拖拽 3 cm', near(o.vy, inView[1]) && near(o.vz, inView[2]), `vy = ${o.vy}, vz = ${o.vz}`);
 
   // 拖拽后再拖：位移是增量的
   await dragBy('blockA', [2, 0, 0]);
@@ -93,17 +102,34 @@ try {
   await drag(btn, { x: btn.x + 80, y: btn.y - 40 });
   check('按住拖走不算点击', (await ops()).clicks === 3);
 
-  // 悬停提示
+  // 取消（pointercancel）不算点击
+  await page.mouse.move(btn.x, btn.y);
+  await page.mouse.down();
+  await page.evaluate(() => document.getElementById('c').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true })));
+  await page.mouse.up();
+  check('pointercancel 不算点击', (await ops()).clicks === 3);
+
+  // 隐藏的热点不参与拾取
+  const before = await ops();
+  await page.evaluate(() => { window.__bench.view.group.getObjectByName('blockB').visible = false; });
+  const b = await screenOf('blockB');
+  await drag(b, { x: b.x + 60, y: b.y - 30 });
+  check('隐藏的热点拖不动', JSON.stringify(await ops()) === JSON.stringify(before));
+  await page.evaluate(() => { window.__bench.view.group.getObjectByName('blockB').visible = true; });
+
+  // 悬停提示；离开画布后消失
   const a = await screenOf('blockA');
   await page.mouse.move(a.x, a.y);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const tip = await page.evaluate(() => ({ on: document.getElementById('tip').classList.contains('on'), text: document.getElementById('tip').textContent }));
   check('悬停显示提示', tip.on && tip.text === '水平拖拽', JSON.stringify(tip));
+  await page.evaluate(() => document.getElementById('c').dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1 })));
+  check('离开画布后提示消失', (await page.evaluate(() => document.getElementById('tip').classList.contains('on'))) === false);
 
   // 点击空白处不改变任何东西
-  const before = await ops();
+  const still = await ops();
   await page.mouse.click(8, 8);
-  check('点击空白处无效果', JSON.stringify(await ops()) === JSON.stringify(before));
+  check('点击空白处无效果', JSON.stringify(await ops()) === JSON.stringify(still));
 
   check('没有页面错误', errors.length === 0, errors.join(' | '));
 } catch (e) {
