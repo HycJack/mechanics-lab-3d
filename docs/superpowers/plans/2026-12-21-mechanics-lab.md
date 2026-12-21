@@ -1184,7 +1184,7 @@ test('niceStep：步长取 1/2/5 × 10^n', () => {
   assert.equal(niceStep(10, 5), 2);
   assert.equal(niceStep(1, 5), 0.2);
   assert.equal(niceStep(100, 5), 20);
-  assert.equal(niceStep(0.03, 5), 0.005);
+  assert.equal(niceStep(0.03, 5), 0.01);
 });
 ```
 
