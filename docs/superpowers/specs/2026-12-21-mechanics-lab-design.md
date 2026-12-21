@@ -166,7 +166,7 @@ export default {
 ```js
 // src/sim/lever.js —— 纯 JS，不引用 Three.js，Node 里直接单测
 export function createState()     // → { params, ops, dyn, t }
-export function sanitize(s)       // 把 ops 夹回合法范围（每次操作后调用）
+export function sanitize(s)       // 把 ops 夹回合法范围、params 归一化（每次操作后调用）
 export function step(s, dt)       // 推进 dt（调用方保证 dt ≤ 1/240 s）
 export function reset(s)          // ops、dyn 回到初始；params 保留
 export function readouts(s, noise = false)   // → [{ key, label, value, unit, digits }]，已按量具模型取整
@@ -303,7 +303,7 @@ I = I_杠杆 + Σ mᵢxᵢ²
 
 支点是稳定平衡：力矩差为零时杠杆自己回到水平；力矩差不为零时停在 `θ = asin(τ_g/K)`，差大了就沉到限位。所以平衡的杠杆被轻推后晃几下回到水平，不平衡的停在偏斜位置。初始不平衡 0.015 N·m 对应约 8.5°。静摩擦只留下约 ±0.3° 的死区，小于"平衡"判定阈值 0.5°。
 
-`sanitize`：螺母夹到 [−2, 2] 并吸附 0.5；钩码个数取整到 0..4；位置吸附到 {5, 10, 15, 20, 25}；测力计启用时右侧钩码清零；拉环位置夹到 hx ∈ [0, 40]、hy ∈ [2, 30] cm。
+`sanitize`：g 不是有限正数时退回 10；螺母夹到 [−2, 2] 并吸附 0.5；钩码个数取整到 0..4；位置吸附到 {5, 10, 15, 20, 25}；测力计启用时右侧钩码清零；拉环位置夹到 hx ∈ [0, 40]、hy ∈ [2, 30] cm。
 
 ### 5.4 读数
 

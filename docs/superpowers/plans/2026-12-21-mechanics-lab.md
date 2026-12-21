@@ -1109,6 +1109,24 @@ test('存档损坏：不崩溃，退回默认状态', () => {
   clearSave('broken');
 });
 
+test('存档损坏：形状不对的叶子整键跳过，sanitize 不抛错', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.setControl('ops.left.n', 2);
+  rt.setControl('ops.left.pos', 20);
+  rt.restore({ params: { g: 'x', other: 1 }, ops: { left: null, right: 5, nutL: 'x', left2: { n: 3 } } });
+  assert.equal(rt.getControl('params.g'), 10);
+  assert.equal(rt.getControl('ops.left.n'), 2);
+  assert.equal(rt.getControl('ops.left.pos'), 20);
+  assert.equal(rt.getControl('ops.right.n'), 0);
+  assert.equal(rt.getControl('ops.nutL'), 0);
+  assert.doesNotThrow(() => rt.sim.sanitize(rt.state));
+  // 存档里形状不对的 ops：构造时也不能崩
+  writeSave(bench.id, { ops: { left: null, right: 5 } });
+  assert.doesNotThrow(() => new BenchRuntime(bench));
+  assert.equal(new BenchRuntime(bench).getControl('ops.left.n'), 0);
+  clearSave(bench.id);
+});
+
 test('CSV：表头、数值格式与 BOM', () => {
   const rt = new BenchRuntime(bench, { save: false });
   rt.setControl('ops.nutL', -1.5);
@@ -1238,10 +1256,20 @@ function setPath(obj, path, value) {
   for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
   o[ks[ks.length - 1]] = value;
 }
-function deepAssign(target, src) {
+/** 只把类型与目标一致的叶子合并进去；形状不对或多余的键原样跳过（存档可能被改坏） */
+function mergeChecked(target, src) {
   for (const [k, v] of Object.entries(src)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') deepAssign(target[k], v);
-    else target[k] = v;
+    if (!(k in target)) continue;
+    const t = target[k];
+    if (t && typeof t === 'object' && !Array.isArray(t)) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) mergeChecked(t, v);
+    } else if (typeof t === 'number') {
+      if (typeof v === 'number' && Number.isFinite(v)) target[k] = v;
+    } else if (typeof t === 'boolean') {
+      if (typeof v === 'boolean') target[k] = v;
+    } else if (typeof t === 'string') {
+      if (typeof v === 'string') target[k] = v;
+    }
   }
   return target;
 }
@@ -1403,8 +1431,8 @@ export class BenchRuntime {
   /** 恢复存档；任何一段不合法就忽略那一段，不抛错 */
   restore(d) {
     if (!d || typeof d !== 'object') return;
-    if (d.params && typeof d.params === 'object' && !Array.isArray(d.params)) deepAssign(this.state.params, d.params);
-    if (d.ops && typeof d.ops === 'object' && !Array.isArray(d.ops)) deepAssign(this.state.ops, d.ops);
+    if (d.params && typeof d.params === 'object' && !Array.isArray(d.params)) mergeChecked(this.state.params, d.params);
+    if (d.ops && typeof d.ops === 'object' && !Array.isArray(d.ops)) mergeChecked(this.state.ops, d.ops);
     if (Array.isArray(d.rows)) {
       const keys = this.bench.table.columns.map((c) => c.key);
       this.rows = d.rows.filter((r) => r && typeof r === 'object' && keys.every((k) => typeof r[k] === 'string' || isNum(r[k]))).slice(-MAX_ROWS);
