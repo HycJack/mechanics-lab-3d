@@ -776,7 +776,7 @@ import { fmtNum } from '../core/format.js';
 
 export const HOLES = [5, 10, 15, 20, 25];          // 挂孔到支点的距离（cm）
 export const MAX_WEIGHTS = 4;                       // 每侧最多钩码数
-export const PIVOT_Y = 25;                          // 支点高度（cm）
+export const PIVOT_Y = 28;                          // 支点高度（cm）
 export const THETA_MAX = (15 * Math.PI) / 180;      // 限位（rad）
 export const NUT_RANGE = 2;                         // 平衡螺母行程（cm）
 
@@ -2174,7 +2174,7 @@ git commit -m "feat: 预览页、热点交互（单击/三种拖拽平面）与�
 **Interfaces:**
 - Consumes: `kit.js`、`materials.js`、`textures.js`（Task 1）。
 - Produces:
-  - `buildStand({ pivotY = 25 }) → Group`：原点在底座底面中心；`userData.pivotY`；刀承 V 形槽的槽底在 (0, pivotY, 0)。
+  - `buildStand({ pivotY = 28 }) → Group`：原点在底座底面中心；`userData.pivotY`；刀承 V 形槽的槽底在 (0, pivotY, 0)。
   - `buildLeverBeam({ holes = [5, 10, 15, 20, 25] }) → Group` 与常量 `BEAM`：原点在支点（刀口）；尺身沿 X，中线在 y = −2.5；`userData.setNuts(nutL, nutR)`（cm，向右为正）；子对象命名 `nutL`、`nutR`。
   - `buildHookWeight() → Group` 与常量 `WEIGHT`：原点在挂点，向下延伸；`WEIGHT.pitch = 3.7`（串联间距）、`WEIGHT.bottomY = -2.95`。
   - `BEAM` 常量：`{ length: 60, height: 3, thick: 0.6, top: -1.0, holeY: -3.35, hangDrop: 4.66, nutMid: 32.5, nutY: -2.5, rodEnd: 35.2 }`——与内核的 `D_HANG = 0.0466 m` 对应。
@@ -2187,7 +2187,7 @@ import * as THREE from 'three';
 import { mesh, slabGeometry, cylGeometry, latheGeometry, screw, labelPlate } from '../core/kit.js';
 import { M } from '../core/materials.js';
 
-export function buildStand({ pivotY = 25 } = {}) {
+export function buildStand({ pivotY = 28 } = {}) {
   const g = new THREE.Group();
   g.name = 'stand';
   const footH = 0.15;
@@ -2395,7 +2395,7 @@ export default {
   goal: '',
   apparatus: [],
   steps: [],
-  camera: { pos: [0, 30, 110], target: [0, 14, 0] },
+  camera: { pos: [0, 33, 110], target: [0, 16, 0] },
   sim,
   controls: [],
   table: { columns: [], capture: () => ({}) },
@@ -2405,12 +2405,12 @@ export default {
     const group = new THREE.Group();
     const stand = buildStand({ pivotY: 25 });
     const beam = buildLeverBeam();
-    beam.position.set(0, 25, 0);
+    beam.position.set(0, 28, 0);
     beam.userData.setNuts(-1.5, 1);
     group.add(stand, beam);
     for (let i = 0; i < 3; i++) {
       const w = buildHookWeight();
-      w.position.set(-30, 26 - i * 3.7, 8);
+      w.position.set(-30, 29 - i * 3.7, 8);
       group.add(w);
     }
     return { group, sync() {}, labels() { return []; } };
@@ -2452,7 +2452,7 @@ git commit -m "feat: 器材模型——支架、杠杆尺、钩码"
 **Interfaces:**
 - Consumes: `sim/lever.js`（Task 2）、`BenchRuntime`/`Pointer`（Task 3、4）、器材（Task 5）。
 - Produces:
-  - `src/benches/lever.js` 默认导出 bench 模块（契约见规格 4.1），`id = 'lever'`，`camera = { pos: [0, 28, 128], target: [0, 14, 0] }`。
+  - `src/benches/lever.js` 默认导出 bench 模块（契约见规格 4.1），`id = 'lever'`，`camera = { pos: [0, 31, 128], target: [0, 16, 0] }`。
   - `build(ctx)` 返回 `{ group, sync(state), labels(state), setAnnotations(on) }`；`group` 里的命名对象：`stand`、`lever-beam`（含 `nutL`、`nutR`）、`chain-left`、`chain-right`。
   - `src/benches/index.js` 导出 `BENCHES`（10 项，`ready` 标记）与 `getBench(id)`。
   - `tools/test-lever.mjs`：全部通过退出码 0。
@@ -2486,7 +2486,7 @@ export default {
     '改变力和力臂，重复实验，至少记录 3 组数据。',
     '打开「数据」作图，点「得出结论」。',
   ],
-  camera: { pos: [0, 28, 128], target: [0, 14, 0] },
+  camera: { pos: [0, 31, 128], target: [0, 16, 0] },
   sim,
   controls: [
     { path: 'params.g', label: 'g', kind: 'select', options: [10, 9.8], unit: 'N/kg' },
@@ -4140,7 +4140,7 @@ git commit -m "test: 端到端全流程（3D 操作、记录、结论、存档�
 /** 启用测力计：作用点 pos（cm），拉环在挂钩下方 len 厘米、偏右 dx 厘米 */
 const withScale = (left, pos, len, dx = 0) => {
   const s = level({ left });
-  s.ops.scale = { on: true, pos, hx: pos + dx, hy: 25 - 4.66 - len, init: true };
+  s.ops.scale = { on: true, pos, hx: pos + dx, hy: 28 - 4.66 - len, init: true };
   return s;
 };
 
@@ -4159,7 +4159,7 @@ test('测力计：斜拉时力臂是支点到作用线的垂直距离', () => {
   const phi = (20 * Math.PI) / 180;
   const len = 14;
   const s = withScale({ n: 2, pos: 25 }, 15, len, len * Math.sin(phi));
-  s.ops.scale.hy = 25 - 4.66 - len * Math.cos(phi);
+  s.ops.scale.hy = 28 - 4.66 - len * Math.cos(phi);
   settle(s);
   assert.equal(lever.status(s), '平衡');
   assert.ok(Math.abs(val(s, 'F2') - 2) < 1e-6);
@@ -4184,7 +4184,7 @@ test('测力计：启用时右侧钩码清零；刚启用时拉环在挂钩正�
   lever.sanitize(s);
   assert.equal(s.ops.right.n, 0);
   assert.equal(s.ops.scale.hx, 15);
-  assert.ok(Math.abs(s.ops.scale.hy - (25 - 4.66 - 14)) < 1e-9);
+  assert.ok(Math.abs(s.ops.scale.hy - (28 - 4.66 - 14)) < 1e-9);
   s.ops.scale.on = false;
   lever.sanitize(s);
   s.ops.scale.on = true;
@@ -4566,8 +4566,8 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
 - [ ] **Step 3: 截图并看图**
 
 ```powershell
-node tools/shot.mjs --bench lever --out shots/lever-scale-1.png --ops "{\"nutL\":-1.5,\"nutR\":-1.5,\"scale\":{\"on\":true,\"pos\":15,\"hx\":15,\"hy\":6.34,\"init\":true},\"left\":{\"n\":2,\"pos\":15}}" --t 6
-node tools/shot.mjs --bench lever --out shots/lever-scale-2.png --az -30 --el 22 --zoom 1.7 --ops "{\"nutL\":-1.5,\"nutR\":-1.5,\"scale\":{\"on\":true,\"pos\":15,\"hx\":22.74,\"hy\":8.67,\"init\":true},\"left\":{\"n\":2,\"pos\":25}}" --t 6
+node tools/shot.mjs --bench lever --out shots/lever-scale-1.png --ops "{\"nutL\":-1.5,\"nutR\":-1.5,\"scale\":{\"on\":true,\"pos\":15,\"hx\":15,\"hy\":9.34,\"init\":true},\"left\":{\"n\":2,\"pos\":15}}" --t 6
+node tools/shot.mjs --bench lever --out shots/lever-scale-2.png --az -30 --el 22 --zoom 1.7 --ops "{\"nutL\":-1.5,\"nutR\":-1.5,\"scale\":{\"on\":true,\"pos\":15,\"hx\":22.74,\"hy\":11.67,\"init\":true},\"left\":{\"n\":2,\"pos\":25}}" --t 6
 ```
 
 用 `read_image` 看：测力计挂在杠杆下方，挂钩穿过羊眼，筒身朝下指向拉环；刻度板上的 0–5 N 刻度与红色指针可读；指针位置与拉力相符；斜拉时作用线（青色细条）与力臂（琥珀色）画对，垂足在支点向作用线作垂线处；无穿模、报错。
@@ -4582,11 +4582,11 @@ node tools/shot.mjs --bench lever --out shots/lever-scale-2.png --az -30 --el 22
   await page.waitForFunction(() => Math.abs(window.__bench.runtime.state.dyn.omega) < 1e-3, { timeout: 30000, polling: 100 });
   s = await snap();
   check('启用测力计：右侧钩码清零，读数 2.0 N、力臂 15 cm', s.right.n === 0 && near(s.F2, 2, 0.11) && near(s.l2, 15, 0.11), `F2 = ${s.F2}, l2 = ${s.l2}`);
-  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('[22.74,8.67,0]'));
+  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('[22.74,11.67,0]'));
   await page.waitForFunction(() => Math.abs(window.__bench.runtime.state.dyn.omega) < 1e-3, { timeout: 30000, polling: 100 });
   s = await snap();
   check('斜拉：拉力变小，杠杆不再平衡', s.status === '左端下沉' && s.F2 < 1.9, `status = ${s.status}, F2 = ${s.F2}, l2 = ${s.l2}`);
-  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('[15,7.34,0]'));
+  await drag(await screenOf('ring', [0, 0, 0]), await screenOf('[15,10.34,0]'));
   await waitStatus('平衡');
   s = await snap();
   check('竖直拉到 1 N × 15 cm → 平衡', near(s.F2, 1, 0.11) && near(s.l2, 15, 0.11) && near(s.F1 * s.l1, s.F2 * s.l2, 1.6), `F2 = ${s.F2}, l2 = ${s.l2}`);
