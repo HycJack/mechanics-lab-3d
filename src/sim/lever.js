@@ -39,7 +39,7 @@ export function createState() {
   };
 }
 
-/** 把 ops 夹回合法范围（每次操作后调用） */
+/** 把 ops 夹回合法范围、params 归一化（每次操作后调用） */
 export function sanitize(s) {
   if (!(Number.isFinite(s.params.g) && s.params.g > 0)) s.params.g = 10;   // 存档恢复可能写入非法类型：g 必须是有限正数
   const o = s.ops;
