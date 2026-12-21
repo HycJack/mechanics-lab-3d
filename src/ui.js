@@ -247,7 +247,7 @@ export class UI {
 
     this._renderControls();
     $('#p-readouts').innerHTML = '<h2><span>实时读数</span><em>LIVE</em></h2><dl class="readouts" id="readouts"></dl>';
-    $('#p-conclusion').innerHTML = '<h2><span>结论</span><em>CONCLUSION</em></h2><button class="btn" id="btn-conclude" type="button">得出结论</button><p class="conclusion" id="conclusion"></p>';
+    $('#p-conclusion').innerHTML = '<h2><span>结论</span><button class="btn" id="btn-conclude" type="button">得出结论</button></h2><p class="conclusion" id="conclusion"></p>';
     $('#btn-conclude').addEventListener('click', () => runtime.conclude());
     this.renderConclusion();
     this._updateReadouts();

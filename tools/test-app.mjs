@@ -91,6 +91,8 @@ try {
 
   // 右侧面板：控件与读数
   check('面板有目的、步骤、调节、读数、结论五段', (await page.$$eval('#panel section', (els) => els.length)) === 5);
+  const dockFit = await page.$eval('#panel', (p) => ({ ok: p.scrollHeight <= p.clientHeight + 1, scrollHeight: p.scrollHeight, clientHeight: p.clientHeight }));
+  check('右侧面板在 1440×900 下一屏放得下', dockFit.ok, `scrollHeight ${dockFit.scrollHeight} / clientHeight ${dockFit.clientHeight}`);
   check('步骤清单 5 条', (await page.$$eval('#p-steps li', (els) => els.length)) === 5);
   await page.click('#p-steps li:nth-child(1) input');
   check('勾选步骤', (await lab(() => window.__lab.app.runtime.steps[0])) === true);
