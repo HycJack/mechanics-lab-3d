@@ -24,6 +24,10 @@ const D_WEIGHT = 0.0185;                            // 挂点到钩码重心的�
 const PITCH = 0.037;                                // 钩码串联间距（m）
 const TAU_F = 0.0005;                               // 支点库仑摩擦（N·m）
 const C_VISC = 0.03;                                // 粘滞阻尼（N·m·s）
+const K_SCALE = 100;                                // 测力计劲度系数（N/m）
+const L0_SCALE = 0.12;                              // 测力计原长：挂钩到拉环（m）
+const F_MAX = 5;                                    // 测力计量程（N）
+const C_HAND = 0.06;                                // 测力计启用时的手部阻尼（N·m·s）
 const OMEGA_EPS = 1e-3;                             // 判定静止的角速度阈值（rad/s）
 const THETA_LEVEL = (0.5 * Math.PI) / 180;          // 判定水平的偏角阈值（rad）
 const STILL_TIME = 0.25;                             // 角速度持续低于阈值多久才算静止（s）：摆到最高点时角速度会瞬间过零
@@ -34,7 +38,12 @@ const nearestHole = (v) => HOLES.reduce((b, h) => (Math.abs(h - v) < Math.abs(b 
 export function createState() {
   return {
     params: { g: 10 },
-    ops: { nutL: 0, nutR: 0, left: { n: 0, pos: 10 }, right: { n: 0, pos: 10 } },
+    ops: {
+      nutL: 0, nutR: 0,
+      left: { n: 0, pos: 10 },
+      right: { n: 0, pos: 10 },
+      scale: { on: false, pos: 15, hx: 15, hy: PIVOT_Y - D_HANG * 100 - 14, init: false },
+    },
     dyn: { theta: 0, omega: 0, held: false, still: 0 },
     t: 0,
   };
@@ -49,6 +58,21 @@ export function sanitize(s) {
     const w = o[side];
     w.n = clamp(Math.round(+w.n || 0), 0, MAX_WEIGHTS);
     w.pos = nearestHole(+w.pos || HOLES[0]);
+  }
+  const sc = o.scale;
+  sc.on = !!sc.on;
+  sc.pos = nearestHole(+sc.pos || HOLES[0]);
+  sc.hx = clamp(+sc.hx || 0, 0, 40);
+  sc.hy = clamp(+sc.hy || 0, 2, 30);
+  if (sc.on) {
+    o.right.n = 0;
+    if (!sc.init) {                                  // 刚启用：拉环放在挂钩正下方 14 cm（约 2 N）
+      sc.hx = sc.pos;
+      sc.hy = PIVOT_Y - D_HANG * 100 - 14;
+      sc.init = true;
+    }
+  } else {
+    sc.init = false;
   }
   return s;
 }
@@ -85,6 +109,26 @@ function stiffness(s) {
   return k;
 }
 
+/**
+ * 测力计：返回 { F, arm, over, ux, uy, px, py }，未启用返回 null。
+ * arm = 支点到拉力作用线的垂直距离（m）；(px, py) 挂钩点，(ux, uy) 拉力方向单位向量（均相对支点）。
+ */
+export function scaleForce(s) {
+  const sc = s.ops.scale;
+  if (!sc || !sc.on) return null;
+  const th = s.dyn.theta;
+  const xs = sc.pos / 100;
+  const px = xs * Math.cos(th) + D_HANG * Math.sin(th);
+  const py = xs * Math.sin(th) - D_HANG * Math.cos(th);
+  const dx = sc.hx / 100 - px;
+  const dy = (sc.hy - PIVOT_Y) / 100 - py;
+  const d = Math.hypot(dx, dy);
+  const F = clamp(K_SCALE * (d - L0_SCALE), 0, F_MAX);
+  const ux = d > 1e-9 ? dx / d : 0;
+  const uy = d > 1e-9 ? dy / d : 0;
+  return { F, arm: d > 1e-9 ? Math.abs(px * uy - py * ux) : 0, over: K_SCALE * (d - L0_SCALE) > F_MAX, ux, uy, px, py };
+}
+
 /** 推进 dt（调用方保证 dt ≤ 1/240 s）。dyn.held 为 true 时不推进（轻推拖动期间由指针直接设定偏角）。 */
 export function step(s, dt) {
   if (s.dyn.held) return;
@@ -93,14 +137,20 @@ export function step(s, dt) {
   const ls = loads(s);
   let tau = -g * stiffness(s) * Math.sin(theta);     // 恢复力矩
   let I = I_BEAM;
-  const c = Math.cos(theta);
+  let c = C_VISC;
+  const sf = scaleForce(s);
+  if (sf) {
+    tau += sf.F * (sf.px * sf.uy - sf.py * sf.ux);    // 测力计力矩
+    c += C_HAND;
+  }
+  const cs = Math.cos(theta);
   for (const { m, x } of ls) {
-    tau -= m * g * x * c;
+    tau -= m * g * x * cs;
     I += m * x * x;
   }
   let w = omega;
   if (Math.abs(w) < OMEGA_EPS && Math.abs(tau) <= TAU_F) w = 0;
-  else w += ((tau - TAU_F * Math.sign(w) - C_VISC * w) / I) * dt;
+  else w += ((tau - TAU_F * Math.sign(w) - c * w) / I) * dt;
   let th = theta + w * dt;
   if (th > THETA_MAX) { th = THETA_MAX; w = Math.min(w, 0); }
   else if (th < -THETA_MAX) { th = -THETA_MAX; w = Math.max(w, 0); }
@@ -124,9 +174,10 @@ export function readouts(s, noise = false) {
   const o = s.ops;
   const F1 = o.left.n * M_WEIGHT * g;
   const l1 = quantize(o.left.pos, 0.1, noise);
-  const F2 = o.right.n * M_WEIGHT * g;
-  const l2 = quantize(o.right.pos, 0.1, noise);
-  return [
+  const sf = scaleForce(s);
+  const F2 = sf ? quantize(sf.F, 0.1, noise) : o.right.n * M_WEIGHT * g;
+  const l2 = sf ? quantize(sf.arm * 100, 0.1, noise) : quantize(o.right.pos, 0.1, noise);
+  const list = [
     { key: 'F1', label: 'F₁', value: F1, unit: 'N', digits: 2 },
     { key: 'l1', label: 'l₁', value: l1, unit: 'cm', digits: 1 },
     { key: 'F2', label: 'F₂', value: F2, unit: 'N', digits: 2 },
@@ -136,6 +187,8 @@ export function readouts(s, noise = false) {
     { key: 'theta', label: '偏角', value: (s.dyn.theta * 180) / Math.PI, unit: '°', digits: 1 },
     { key: 'status', label: '状态', text: status(s) },
   ];
+  if (sf && sf.over) list.splice(7, 0, { key: 'over', label: '量程', text: '超过量程' });
+  return list;
 }
 
 /** 一行记录：数值就是读数面板上显示的值 */
@@ -143,7 +196,7 @@ export function capture(s, noise = false) {
   const r = Object.fromEntries(readouts(s, noise).map((x) => [x.key, x]));
   return {
     F1: r.F1.value, l1: r.l1.value, F2: r.F2.value, l2: r.l2.value,
-    M1: r.M1.value, M2: r.M2.value, status: r.status.text, mode: 'weights',
+    M1: r.M1.value, M2: r.M2.value, status: r.status.text, mode: s.ops.scale.on ? 'scale' : 'weights',
   };
 }
 

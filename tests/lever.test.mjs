@@ -212,3 +212,73 @@ test('status：摆到最高点、角速度过零的那一瞬间仍报摆动中',
   assert.ok(turningPoints >= 1, `没有经过最高点（turningPoints = ${turningPoints}）`);
   assert.equal(lever.status(s), '右端下沉');   // 最终停稳
 });
+
+/** 启用测力计：作用点 pos（cm），拉环在挂钩下方 len 厘米、偏右 dx 厘米 */
+const withScale = (left, pos, len, dx = 0) => {
+  const s = level({ left });
+  s.ops.scale = { on: true, pos, hx: pos + dx, hy: lever.PIVOT_Y - 4.66 - len, init: true };
+  return s;
+};
+
+test('测力计：竖直向下拉，平衡时 F·l = F₁·l₁', () => {
+  const s = settle(withScale({ n: 2, pos: 15 }, 15, 13));     // 伸长 1 cm → 1 N × 15 cm = 1 N × 15 cm
+  assert.equal(lever.status(s), '平衡');
+  assert.ok(Math.abs(val(s, 'F2') - 1) < 1e-9);
+  assert.ok(Math.abs(val(s, 'l2') - 15) < 1e-9);
+  assert.ok(Math.abs(val(s, 'M1') - val(s, 'M2')) < 1e-9);
+  assert.equal(lever.capture(s).mode, 'scale');
+});
+
+test('测力计：斜拉时力臂是支点到作用线的垂直距离', () => {
+  // 挂钩在支点右 15 cm、下 4.66 cm；拉力 2 N（拉环距挂钩 14 cm），与竖直方向成 20°。
+  // 力臂 = 15·cos20° − 4.66·sin20° = 12.5 cm，与左侧 2 个钩码 × 25 cm 平衡。
+  const phi = (20 * Math.PI) / 180;
+  const len = 14;
+  const s = withScale({ n: 2, pos: 25 }, 15, len, len * Math.sin(phi));
+  s.ops.scale.hy = lever.PIVOT_Y - 4.66 - len * Math.cos(phi);
+  settle(s);
+  assert.equal(lever.status(s), '平衡');
+  assert.ok(Math.abs(val(s, 'F2') - 2) < 1e-6);
+  assert.ok(Math.abs(val(s, 'l2') - 12.5) < 1e-6, `l2 = ${val(s, 'l2')}`);
+  assert.ok(Math.abs(val(s, 'M1') - val(s, 'M2')) < 1e-6);
+});
+
+test('测力计：松弛时没有拉力，超量程时封顶 5 N 并提示', () => {
+  const slack = withScale({ n: 0, pos: 15 }, 15, 10);           // 比原长还短
+  assert.equal(lever.scaleForce(slack).F, 0);
+  const over = withScale({ n: 0, pos: 15 }, 15, 20);            // 伸长 8 cm → 本应 8 N
+  assert.equal(lever.scaleForce(over).F, 5);
+  assert.equal(lever.scaleForce(over).over, true);
+  assert.equal(lever.readouts(over).find((r) => r.key === 'over').text, '超过量程');
+  assert.equal(lever.readouts(slack).find((r) => r.key === 'over'), undefined);
+});
+
+test('测力计：启用时右侧钩码清零；刚启用时拉环在挂钩正下方 14 cm', () => {
+  const s = level({ left: { n: 1, pos: 10 }, right: { n: 3, pos: 20 } });
+  s.ops.scale = { on: false, pos: 15, hx: 0, hy: 0, init: false };
+  s.ops.scale.on = true;
+  lever.sanitize(s);
+  assert.equal(s.ops.right.n, 0);
+  assert.equal(s.ops.scale.hx, 15);
+  assert.ok(Math.abs(s.ops.scale.hy - (lever.PIVOT_Y - 4.66 - 14)) < 1e-9);
+  s.ops.scale.on = false;
+  lever.sanitize(s);
+  s.ops.scale.on = true;
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.init, true);
+});
+
+test('测力计：带读数误差的记录仍在结论容差内', () => {
+  const phi = (20 * Math.PI) / 180;
+  const rows = [
+    [2, 15, 15, 13, 0],                        // 1 N × 15 cm
+    [2, 25, 15, 14, 14 * Math.sin(phi)],       // 2 N × 12.5 cm（斜拉 20°）
+    [3, 10, 10, 13.5, 0],                      // 1.5 N × 10 cm
+  ].map(([ln, lp, pos, len, dx]) => {
+    const s = withScale({ n: ln, pos: lp }, pos, len, dx);
+    if (dx) s.ops.scale.hy = lever.PIVOT_Y - 4.66 - len * Math.cos(phi);
+    return lever.capture(settle(s), true);
+  });
+  assert.equal(lever.conclude(rows).ok, true, JSON.stringify(rows));
+  assert.equal(rows[0].mode, 'scale');
+});
