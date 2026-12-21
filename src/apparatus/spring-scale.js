@@ -62,15 +62,15 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
   plate.name = 'plate';
   g.add(plate);
 
-  // 弹簧：单位长度的螺旋线，按长度缩放
+  // 弹簧：单位长度的螺旋线，按长度缩放；放在刻度板后面，斜着看能看见它伸长，又不挡指针
   const helix = [];
   const turns = 16;
   for (let i = 0; i <= turns * 16; i++) {
     const t = i / (turns * 16);
-    helix.push([0.3 * Math.cos(t * turns * Math.PI * 2), -t, 0.3 * Math.sin(t * turns * Math.PI * 2)]);
+    helix.push([0.22 * Math.cos(t * turns * Math.PI * 2), -t, 0.22 * Math.sin(t * turns * Math.PI * 2)]);
   }
   const spring = mesh(tubeGeometry(helix, 0.035, { segments: 320, radial: 6 }), M.steel(), { name: 'spring' });
-  spring.position.y = tubeTop - 0.15;
+  spring.position.set(0, tubeTop - 0.15, -0.4);
   g.add(spring);
 
   // 活动部分：指针 + 拉杆 + 拉环（随伸长量下移）
@@ -87,7 +87,7 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
   g.userData.setExtension = (cm) => {
     const ext = Math.min(range, Math.max(0, cm));
     moving.position.y = zeroY - ext * perN;
-    spring.scale.y = Math.max(0.05, moving.position.y - spring.position.y);
+    spring.scale.y = Math.max(0.05, spring.position.y - moving.position.y);   // 筒顶到指针：伸长量越大，弹簧越长
   };
   g.userData.setExtension(0);
   return g;

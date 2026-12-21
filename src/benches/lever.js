@@ -33,10 +33,10 @@ export default {
     { path: 'params.g', label: 'g', kind: 'select', options: [10, 9.8], unit: 'N/kg' },
     { path: 'ops.left.n', label: '左侧钩码', kind: 'stepper', min: 0, max: sim.MAX_WEIGHTS, step: 1 },
     { path: 'ops.left.pos', label: '左侧位置', kind: 'choice', options: sim.HOLES, unit: 'cm' },
-    { path: 'ops.right.n', label: '右侧钩码', kind: 'stepper', min: 0, max: sim.MAX_WEIGHTS, step: 1 },
-    { path: 'ops.right.pos', label: '右侧位置', kind: 'choice', options: sim.HOLES, unit: 'cm' },
+    { path: 'ops.right.n', label: '右侧钩码', kind: 'stepper', min: 0, max: sim.MAX_WEIGHTS, step: 1, disabledWhen: { path: 'ops.scale.on', is: true } },
+    { path: 'ops.right.pos', label: '右侧位置', kind: 'choice', options: sim.HOLES, unit: 'cm', disabledWhen: { path: 'ops.scale.on', is: true } },
     { path: 'ops.scale.on', label: '用弹簧测力计拉右侧', kind: 'toggle' },
-    { path: 'ops.scale.pos', label: '测力计作用点', kind: 'choice', options: sim.HOLES, unit: 'cm' },
+    { path: 'ops.scale.pos', label: '测力计作用点', kind: 'choice', options: sim.HOLES, unit: 'cm', disabledWhen: { path: 'ops.scale.on', is: false } },
   ],
   table: {
     columns: [
@@ -179,18 +179,34 @@ export default {
       if (face < 0) disc.rotation.y = Math.PI;
     }
     scale.userData.ring.add(ringHits);
+    const ringStart = { x: 0, y: 0 };
     ctx.hotspot({
       object: ringHits, kind: 'drag', plane: 'xy', priority: 3, label: '测力计拉环（拖动改变拉力的大小和方向）',
-      onDrag(s, { point }) { s.ops.scale.hx = point.x; s.ops.scale.hy = point.y; },
+      onDrag(s, { delta, first }) {
+        if (first) { ringStart.x = s.ops.scale.hx; ringStart.y = s.ops.scale.hy; }   // 抓取相对：按下时拉环不跳到指针底下
+        s.ops.scale.hx = ringStart.x + delta.x;
+        s.ops.scale.hy = ringStart.y + delta.y;
+      },
     });
-    // 作用线（细长条）与力臂（支点到作用线的垂线）
+    // 作用线（虚线，从垂足或挂钩画到拉环）、力臂（支点到作用线的垂线）与垂足处的直角标记。
+    // 都放在 z = 1.0：玻璃筒前壁在 z = 0.82 且写深度，标注放在筒里会被筒壁挡住
+    const DASH_MAX = 40;
     const lineMat = new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.55 });
     const armMat = new THREE.MeshBasicMaterial({ color: AMBER });
-    const actionLine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), lineMat);
+    const actionLine = new THREE.Group();
+    actionLine.name = 'action-line';
+    for (let i = 0; i < DASH_MAX; i++) actionLine.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 0.1), lineMat));
     const armLine = new THREE.Mesh(new THREE.BoxGeometry(1, 0.14, 0.2), armMat);
-    actionLine.castShadow = armLine.castShadow = false;
-    actionLine.visible = armLine.visible = false;
-    group.add(actionLine, armLine);
+    armLine.name = 'arm-line';
+    const corner = [1, 2].map((i) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.07, 0.07), armMat);
+      m.name = `right-angle-${i}`;
+      return m;
+    });
+    armLine.castShadow = false;
+    const marks = [actionLine, armLine, ...corner];
+    for (const m of marks) m.visible = false;
+    group.add(...marks);
 
     /** 某侧挂点的世界坐标：羊眼中心随尺身转动，挂点在羊眼最低点 */
     function hangPoint(s, side, sgn) {
@@ -225,26 +241,47 @@ export default {
         holeTipOn = s.ops.scale.on;
         for (const { hs, h } of rightHoles) hs.label = holeLabel(h, 1, holeTipOn);
       }
-      actionLine.visible = armLine.visible = false;
+      for (const m of marks) m.visible = false;
       if (sf) {
         const hookX = sf.px * 100;                             // 挂钩点（世界坐标，cm）
         const hookY = sim.PIVOT_Y + sf.py * 100;
-        const d = Math.hypot(s.ops.scale.hx - hookX, s.ops.scale.hy - hookY);
+        const d = Math.hypot(s.ops.scale.hx - hookX, s.ops.scale.hy - hookY) / 100;   // 挂钩到拉环（m）
         scale.position.set(hookX, hookY, 0);
         if (sf.F > 0) {
           scale.rotation.z = Math.atan2(sf.ux, -sf.uy);          // 筒身（局部 −Y）指向拉环
           scale.userData.setExtension(sf.F);                      // 1 N/cm
           if (annotations) {
-            actionLine.visible = true;
-            actionLine.position.set(hookX + sf.ux * d * 0.5, hookY + sf.uy * d * 0.5, 0.4);
-            actionLine.scale.y = d;
-            actionLine.rotation.z = Math.atan2(sf.ux, -sf.uy);
             const foot = sf.px * sf.uy - sf.py * sf.ux;            // 支点到作用线的有向距离（m）
             const fx = sf.uy * foot, fy = -sf.ux * foot;           // 垂足（相对支点，m）
+            const footX = fx * 100, footY = sim.PIVOT_Y + fy * 100;
+            // 作用线：从垂足（若在挂钩后方）或挂钩画到拉环
+            const t0 = Math.min(0, -(sf.px * sf.ux + sf.py * sf.uy));   // 垂足沿作用线的参数（m，负值在挂钩后方）
+            const len = (d - t0) * 100;
+            const n = Math.min(DASH_MAX, Math.floor(len));
+            const rot = Math.atan2(sf.ux, -sf.uy);
+            actionLine.children.forEach((bar, i) => {
+              bar.visible = i < n;
+              if (i >= n) return;
+              const t = t0 * 100 + (i + 0.5) * (len / n);
+              bar.position.set(hookX + sf.ux * t, hookY + sf.uy * t, 1.0);
+              bar.rotation.z = rot;
+            });
+            actionLine.visible = n > 0;
+            // 力臂：支点到垂足
             armLine.visible = true;
             armLine.scale.x = Math.max(0.001, sf.arm * 100);
-            armLine.position.set(fx * 50, sim.PIVOT_Y + fy * 50, 0.45);
+            armLine.position.set(footX / 2, sim.PIVOT_Y + fy * 50, 1.0);
             armLine.rotation.z = Math.atan2(fy, fx);
+            // 直角标记：垂足处两条 0.6 cm 的短边（一条朝支点，一条沿拉力方向）
+            if (sf.arm > 1e-6) {
+              const a = 0.6;
+              const nx = -fx / sf.arm, ny = -fy / sf.arm;          // 垂足 → 支点
+              corner[0].visible = corner[1].visible = true;
+              corner[0].position.set(footX + (nx * a) / 2, footY + (ny * a) / 2, 1.0);
+              corner[0].rotation.z = Math.atan2(ny, nx);
+              corner[1].position.set(footX + nx * a + (sf.ux * a) / 2, footY + ny * a + (sf.uy * a) / 2, 1.0);
+              corner[1].rotation.z = Math.atan2(sf.uy, sf.ux);
+            }
           }
         } else {
           // 拉环比测力计原长还近：没有拉力，测力计从挂钩自然下垂，不画作用线与力臂
@@ -274,7 +311,7 @@ export default {
       if (sf) {
         const foot = sf.px * sf.uy - sf.py * sf.ux;
         out.push({ id: 'F2', text: `${r.F2.label} = ${fmt(r.F2.value, 1)} ${r.F2.unit}`, position: new THREE.Vector3(sf.px * 100 + sf.ux * 6 + 2.4, sim.PIVOT_Y + sf.py * 100 + sf.uy * 6, 0) });
-        out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: new THREE.Vector3(sf.uy * foot * 50, sim.PIVOT_Y - sf.ux * foot * 50 + 1.1, 0) });
+        if (sf.F > 0) out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: new THREE.Vector3(sf.uy * foot * 50, sim.PIVOT_Y - sf.ux * foot * 50 + 1.1, 0) });   // 没有拉力就没有力臂
       } else if (s.ops.right.n) {
         const right = s.ops.right;
         const p = hangPoint(s, 'right', 1);

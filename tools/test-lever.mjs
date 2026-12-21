@@ -164,10 +164,28 @@ try {
   check('触屏点击挂孔：钩码挪到该孔', s.right.pos === 15 && s.right.n === 1, `right = ${JSON.stringify(s.right)}`);
 
   // 9) 测力计：启用 → 竖直拉 2 N → 斜拉 → 调到平衡
+  await page.evaluate(() => { const r = window.__bench.runtime; r.setControl('ops.nutL', -1.5); r.setControl('ops.nutR', -1.5); });
   await page.evaluate(() => { const r = window.__bench.runtime; r.setControl('ops.scale.on', true); r.setControl('ops.left.n', 2); r.setControl('ops.left.pos', 15); });
   await waitStill();
   s = await snap();
   check('启用测力计：右侧钩码清零，拉环在挂钩下方，杠杆被拉向右侧', s.right.n === 0 && s.status === '右端下沉' && s.F2 > 0.5 && s.F2 < 2.3 && s.l2 > 12 && s.l2 < 15, `status = ${s.status}, F2 = ${s.F2}, l2 = ${s.l2}`);
+  // 模型层：测力计可见、拉环在"手"上、作用线/力臂/直角标记都画出来；按住圆片上偏离圆心 1 cm 的点，拉环不跳到指针底下
+  const model = () => page.evaluate(() => {
+    const { THREE, view, runtime } = window.__bench;
+    const sc = view.group.getObjectByName('spring-scale');
+    const ring = sc.userData.ring.getWorldPosition(new THREE.Vector3());
+    const hand = runtime.state.ops.scale;
+    const shown = (name) => !!view.group.getObjectByName(name)?.visible;
+    return { visible: sc.visible, F: runtime.sim.scaleForce(runtime.state).F, ring: [ring.x, ring.y], ringError: Math.hypot(ring.x - hand.hx, ring.y - hand.hy), action: shown('action-line'), arm: shown('arm-line'), corner: shown('right-angle-1') && shown('right-angle-2') };
+  });
+  const hand0 = (await snap()).scale;
+  const off = await screenOf('ring', [0.8, 0.6, 0]);
+  await page.mouse.move(off.x, off.y);
+  await page.mouse.down();
+  const m = await model();
+  await page.mouse.up();
+  const jump = Math.hypot(m.ring[0] - hand0.hx, m.ring[1] - hand0.hy);
+  check('测力计模型：可见，拉环在手上，作用线、力臂与直角标记都画出；偏离圆心按下时拉环不跳', m.visible && m.F > 0 && m.ringError < 0.05 && m.action && m.arm && m.corner && jump < 0.05, `F = ${m.F}, ringError = ${m.ringError}, jump = ${jump}, action = ${m.action}, arm = ${m.arm}, corner = ${m.corner}`);
   await drag(await screenOf('ring', [0, 0, 0]), await screenOf('world:[25,15,0]'));
   await waitStill();
   s = await snap();

@@ -302,7 +302,7 @@ export class UI {
       }
       row.appendChild(input);
       box.appendChild(row);
-      this.controlEls.push({ c, input });
+      this.controlEls.push({ c, input, row });
     }
     this.syncControls();
   }
@@ -316,8 +316,14 @@ export class UI {
   /** 把 state 里的值写回控件（热点、快捷键、重置都可能改了 ops） */
   syncControls() {
     if (!this.controlEls || !this.runtime) return;
-    for (const { c, input } of this.controlEls) {
+    for (const { c, input, row } of this.controlEls) {
       const v = this.runtime.getControl(c.path);
+      if (c.disabledWhen) {
+        // 这一行在某种模式下没有意义：整行隐藏并禁用（可选项，试验台按需声明）
+        const off = this.runtime.getControl(c.disabledWhen.path) === c.disabledWhen.is;
+        row.hidden = off;
+        for (const el of row.querySelectorAll('input, button, select')) el.disabled = off;
+      }
       if (c.kind === 'select') {
         if (document.activeElement !== input) input.value = String(v);
       } else if (c.kind === 'choice') {
