@@ -121,6 +121,7 @@ export class UI {
     badge.hidden = n === 0;
     badge.textContent = String(n);
     this.syncRun();
+    this.syncSpeed();
     this.syncToggles();
   }
 

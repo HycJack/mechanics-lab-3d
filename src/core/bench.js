@@ -21,11 +21,11 @@ function wallTexture() {
   }
   g.fillStyle = 'rgba(0,0,0,0.3)';
   g.fillRect(0, H * 0.62, W, 6);
-  // 一张贴在墙上的杠杆挂图（位置与尺寸要让试验台视角看得到）
-  const px = 680;
-  const py = 585;
-  const pw = 220;
-  const ph = 180;
+  // 一张贴在墙上的杠杆挂图：横版，位于支架正上方、顶栏之下（试验台视角里整张可见）
+  const px = 930;
+  const py = 611;
+  const pw = 190;
+  const ph = 73;
   g.save();
   g.translate(px, py);
   g.rotate(-0.012);
@@ -39,43 +39,43 @@ function wallTexture() {
   g.lineWidth = 2;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  drawText(g, '杠杆的平衡条件', 14, 27, { size: 20, weight: 700, color: ink, align: 'left' });
+  drawText(g, '杠杆的平衡条件', pw / 2, 12, { size: 13, weight: 700, color: ink, align: 'center' });
   // 杠杆示意：一根水平杆架在三角形支点上，两端各受一个向下的力
-  const lx0 = 36;
-  const lx1 = pw - 36;
+  const lx0 = 26;
+  const lx1 = 90;
   const lxm = (lx0 + lx1) / 2;
-  const ly = 66;
-  g.lineWidth = 3;
+  const ly = 30;
+  g.lineWidth = 2.5;
   g.beginPath();
   g.moveTo(lx0, ly);
   g.lineTo(lx1, ly);
   g.stroke();
-  g.lineWidth = 2;
+  g.lineWidth = 1.8;
   g.beginPath();
-  g.moveTo(lxm, ly + 2);
-  g.lineTo(lxm - 14, ly + 28);
-  g.lineTo(lxm + 14, ly + 28);
+  g.moveTo(lxm, ly + 1.5);
+  g.lineTo(lxm - 9, ly + 12);
+  g.lineTo(lxm + 9, ly + 12);
   g.closePath();
   g.stroke();
   g.beginPath();
-  g.arc(lxm, ly, 3, 0, Math.PI * 2);
+  g.arc(lxm, ly, 2.2, 0, Math.PI * 2);
   g.fill();
-  for (const [x, label, dx] of [[lx0, 'F₁', -13], [lx1, 'F₂', 13]]) {
+  for (const [x, label, dx] of [[lx0, 'F₁', -10], [lx1, 'F₂', 10]]) {
     g.beginPath();
     g.moveTo(x, ly);
-    g.lineTo(x, ly + 24);
+    g.lineTo(x, ly + 12);
     g.stroke();
     g.beginPath();
-    g.moveTo(x - 5, ly + 22);
-    g.lineTo(x + 5, ly + 22);
-    g.lineTo(x, ly + 31);
+    g.moveTo(x - 4, ly + 10);
+    g.lineTo(x + 4, ly + 10);
+    g.lineTo(x, ly + 16);
     g.closePath();
     g.fill();
-    drawText(g, label, x + dx, ly + 15, { size: 14, weight: 700, color: ink, font: FONT_NUM });
+    drawText(g, label, x + dx, ly + 8, { size: 11, weight: 700, color: ink, font: FONT_NUM });
   }
   // 力臂（支点到力的作用线）
-  const ay = ly + 44;
-  g.lineWidth = 1.5;
+  const ay = ly + 23;
+  g.lineWidth = 1.2;
   g.setLineDash([3, 3]);
   g.beginPath();
   g.moveTo(lx0, ay);
@@ -84,13 +84,14 @@ function wallTexture() {
   g.setLineDash([]);
   for (const x of [lx0, lxm, lx1]) {
     g.beginPath();
-    g.moveTo(x, ay - 4);
-    g.lineTo(x, ay + 4);
+    g.moveTo(x, ay - 3);
+    g.lineTo(x, ay + 3);
     g.stroke();
   }
-  drawText(g, 'l₁', (lx0 + lxm) / 2, ay + 12, { size: 13, weight: 700, color: ink, font: FONT_NUM });
-  drawText(g, 'l₂', (lxm + lx1) / 2, ay + 12, { size: 13, weight: 700, color: ink, font: FONT_NUM });
-  drawText(g, 'F₁l₁ = F₂l₂', pw / 2, 154, { size: 20, weight: 700, color: ink, font: FONT_NUM });
+  drawText(g, 'l₁', (lx0 + lxm) / 2, ay + 9, { size: 11, weight: 700, color: ink, font: FONT_NUM });
+  drawText(g, 'l₂', (lxm + lx1) / 2, ay + 9, { size: 11, weight: 700, color: ink, font: FONT_NUM });
+  // 结论
+  drawText(g, 'F₁l₁ = F₂l₂', 147, ly + 11, { size: 15, weight: 700, color: ink, font: FONT_NUM });
   // 图钉（上沿两角各一颗）
   for (const [x, y] of [[9, 9], [pw - 9, 9]]) {
     g.fillStyle = '#b3261e';
