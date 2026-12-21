@@ -89,11 +89,71 @@ try {
   await page.click('#btn-noise');
   check('关读数误差', (await lab(() => window.__lab.app.runtime.noise)) === false);
 
+  // 右侧面板：控件与读数
+  check('面板有目的、步骤、调节、读数、结论五段', (await page.$$eval('#panel section', (els) => els.length)) === 5);
+  check('步骤清单 5 条', (await page.$$eval('#p-steps li', (els) => els.length)) === 5);
+  await page.click('#p-steps li:nth-child(1) input');
+  check('勾选步骤', (await lab(() => window.__lab.app.runtime.steps[0])) === true);
+  // 读数面板每 0.1 s（画面时间）刷新一次：等面板上的状态格跟上内核再读
+  await page.waitForFunction(() => document.querySelector('#readouts dd:last-child')?.textContent === '右端下沉', { timeout: 60000, polling: 100 });
+  check('读数面板显示状态', (await page.$eval('#readouts dd:last-child', (e) => e.textContent)) === '右端下沉');
+
+  // 用面板调平并挂钩码（等价于 3D 操作）
+  const field = (label) => page.evaluateHandle((label) => [...document.querySelectorAll('#p-controls .field')].find((f) => f.querySelector('.field-label').textContent.startsWith(label)), label);
+  const choose = async (label, value) => {
+    for (const b of await (await field(label)).$$('.seg button')) if ((await b.evaluate((e) => e.dataset.value)) === String(value)) await b.click();
+  };
+  const step = async (label, times) => {
+    const btn = await (await field(label)).$('.stepper button:last-child');
+    for (let i = 0; i < times; i++) await btn.click();
+  };
+  // 先把螺母调平（3D 拖螺母在 Task 9 的全流程里测），这里只测面板
+  await lab(() => { const r = window.__lab.app.runtime; r.setControl('ops.nutL', -1.5); r.setControl('ops.nutR', -1.5); });
+  await step('左侧钩码', 2);
+  await choose('左侧位置', 10);
+  await step('右侧钩码', 1);
+  await choose('右侧位置', 20);
+  // 无头软件渲染约 1 帧/秒，主循环每帧最多推进 0.05 s 内核时间，30 s 等不到摆停：
+  // 先在页面里把内核快进 10 s（仍是 1/240 s 定步长），再等面板上的状态格变成「平衡」
+  await lab(() => {
+    const r = window.__lab.app.runtime;
+    for (let i = 0; i < 2400; i++) r.sim.step(r.state, 1 / 240);
+  });
+  await page.waitForFunction(() => document.querySelector('#readouts dd:last-child')?.textContent === '平衡', { timeout: 180000, polling: 100 });
+  check('面板读数：F₁ = 1.00 N，l₁ = 10.0 cm', (await page.$eval('#readouts dd:nth-of-type(1)', (e) => e.textContent)) === '1.00 N' && (await page.$eval('#readouts dd:nth-of-type(2)', (e) => e.textContent)) === '10.0 cm');
+  await page.select('#p-controls select', '9.8');
+  check('g 下拉框', (await lab(() => window.__lab.app.runtime.getControl('params.g'))) === 9.8);
+  await page.select('#p-controls select', '10');
+
+  // 记录、角标、数据弹窗
+  await page.click('#btn-record');
+  check('记录后角标为 1', (await page.$eval('#data-count', (e) => e.textContent)) === '1' && (await page.$eval('#data-count', (e) => e.hidden)) === false);
+  await page.click('#btn-data');
+  check('数据表 1 行', (await page.$$eval('#data-tbody tr', (els) => els.length)) === 1);
+  await frames(2);   // 图线是下一帧才画的
+  check('图线已画出', await page.$eval('#data-chart', (c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n > 2000;
+  }));
+  await page.screenshot({ path: path.join(root, 'shots/app-data.png') });
+  await page.click('#data-close');
+  check('结论：数据不足', (await page.click('#btn-conclude'), await page.$eval('#conclusion', (e) => e.textContent)).includes('不足 3 组'));
+
   // 帮助弹窗与 Esc
   await page.keyboard.press('h');
   check('H 打开帮助', (await page.$eval('#help', (e) => e.hidden)) === false);
   await page.keyboard.press('Escape');
   check('Esc 关闭弹窗', (await page.$eval('#help', (e) => e.hidden)) === true);
+
+  // 删行与重置
+  await page.click('#btn-data');
+  await page.click('#data-tbody .row-del');
+  check('删行后表格为空', (await page.$$eval('#data-tbody tr.empty', (els) => els.length)) === 1);
+  await page.click('#data-close');
+  await page.click('#btn-reset');
+  check('重置：钩码清零，g 保留', (await lab(() => { const r = window.__lab.app.runtime; return r.getControl('ops.left.n') === 0 && r.getControl('ops.right.n') === 0 && r.getControl('params.g') === 10; })) === true);
 
   // 返回
   await page.click('#btn-back');

@@ -2,6 +2,7 @@
 import { BENCHES } from './benches/index.js';
 import { BenchRuntime } from './core/runtime.js';
 import { disposeTree } from './core/kit.js';
+import { linearFit, drawChart } from './core/chart.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const el = (tag, cls, html) => {
@@ -49,6 +50,14 @@ export class UI {
     }
     for (const b of document.querySelectorAll('#views button')) b.addEventListener('click', () => this.app.setView(b.dataset.view));
     for (const m of document.querySelectorAll('.modal')) m.addEventListener('pointerdown', (e) => { if (e.target === m) m.hidden = true; });
+    $('#btn-data').addEventListener('click', () => this.toggleData());
+    $('#data-close').addEventListener('click', () => this.toggleData(false));
+    $('#data-record').addEventListener('click', () => this.app.record());
+    $('#data-export').addEventListener('click', () => this.exportCSV());
+    $('#data-clear').addEventListener('click', () => {
+      if (this.runtime) this.runtime.clearRows();
+      this.toast('实验数据已清空。');
+    });
   }
 
   // ───────────── 首页 ─────────────
@@ -111,6 +120,7 @@ export class UI {
     this.syncRun();
     this.syncSpeed();
     this.syncToggles();
+    this._renderPanel();
     this.onRuntime();
   }
 
@@ -123,6 +133,13 @@ export class UI {
     this.syncRun();
     this.syncSpeed();
     this.syncToggles();
+    this.syncControls();
+    this.renderConclusion();
+    if (this.runtime && !$('#data').hidden) this._renderData();
+    if (this.runtime && this.runtime.saveOk === false && !this.warnedSave) {
+      this.warnedSave = true;
+      this.toast('浏览器不允许本机保存，请用「数据」里的「导出 CSV」备份。', 'warn');
+    }
   }
 
   syncRun() {
@@ -206,7 +223,233 @@ export class UI {
     }
   }
 
+  // ───────────── 右侧面板 ─────────────
+
+  _renderPanel() {
+    const { bench, runtime } = this;
+    $('#p-goal').innerHTML = `<h2><span>实验目的</span><em>GOAL</em></h2><p>${bench.goal}</p><p class="muted">器材：${bench.apparatus.join('、')}</p>`;
+
+    const steps = $('#p-steps');
+    steps.innerHTML = '<h2><span>实验步骤</span><em>STEPS</em></h2>';
+    const ol = el('ol', 'steps');
+    bench.steps.forEach((text, i) => {
+      const li = el('li');
+      const label = el('label');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = !!runtime.steps[i];
+      box.addEventListener('change', () => runtime.toggleStep(i));
+      label.append(box, el('span', '', text));
+      li.appendChild(label);
+      ol.appendChild(li);
+    });
+    steps.appendChild(ol);
+
+    this._renderControls();
+    $('#p-readouts').innerHTML = '<h2><span>实时读数</span><em>LIVE</em></h2><dl class="readouts" id="readouts"></dl>';
+    $('#p-conclusion').innerHTML = '<h2><span>结论</span><em>CONCLUSION</em></h2><button class="btn" id="btn-conclude" type="button">得出结论</button><p class="conclusion" id="conclusion"></p>';
+    $('#btn-conclude').addEventListener('click', () => runtime.conclude());
+    this.renderConclusion();
+    this._updateReadouts();
+  }
+
+  _renderControls() {
+    const box = $('#p-controls');
+    box.innerHTML = '<h2><span>调节</span><em>CONTROLS</em></h2>';
+    this.controlEls = [];
+    for (const c of this.bench.controls) {
+      const row = el('div', `field field-${c.kind}`);
+      row.appendChild(el('span', 'field-label', c.unit ? `${c.label} / ${c.unit}` : c.label));
+      let input;
+      if (c.kind === 'select') {
+        input = el('select');
+        c.options.forEach((v, i) => input.appendChild(new Option(c.labels ? c.labels[i] : String(v), String(v))));
+        input.addEventListener('change', () => this.runtime.setControl(c.path, Number(input.value)));
+      } else if (c.kind === 'choice') {
+        input = el('div', 'seg');
+        c.options.forEach((v, i) => {
+          const b = el('button', '', String(c.labels ? c.labels[i] : v));
+          b.type = 'button';
+          b.dataset.value = String(v);
+          b.addEventListener('click', () => this.runtime.setControl(c.path, Number(b.dataset.value)));
+          input.appendChild(b);
+        });
+      } else if (c.kind === 'stepper') {
+        input = el('div', 'stepper');
+        const minus = el('button', '', '−');
+        const out = el('output');
+        const plus = el('button', '', '+');
+        minus.type = plus.type = 'button';
+        minus.addEventListener('click', () => this._stepControl(c, -1));
+        plus.addEventListener('click', () => this._stepControl(c, 1));
+        input.append(minus, out, plus);
+        input.out = out;
+      } else if (c.kind === 'range') {
+        input = el('input');
+        input.type = 'range';
+        input.min = c.min;
+        input.max = c.max;
+        input.step = c.step;
+        input.addEventListener('input', () => this.runtime.setControl(c.path, Number(input.value)));
+      } else {
+        input = el('input');
+        input.type = 'checkbox';
+        input.addEventListener('change', () => this.runtime.setControl(c.path, input.checked));
+      }
+      row.appendChild(input);
+      box.appendChild(row);
+      this.controlEls.push({ c, input });
+    }
+    this.syncControls();
+  }
+
+  _stepControl(c, dir) {
+    const cur = Number(this.runtime.getControl(c.path)) || 0;
+    const next = Math.min(c.max, Math.max(c.min, cur + dir * (c.step ?? 1)));
+    this.runtime.setControl(c.path, next);
+  }
+
+  /** 把 state 里的值写回控件（热点、快捷键、重置都可能改了 ops） */
+  syncControls() {
+    if (!this.controlEls || !this.runtime) return;
+    for (const { c, input } of this.controlEls) {
+      const v = this.runtime.getControl(c.path);
+      if (c.kind === 'select') {
+        if (document.activeElement !== input) input.value = String(v);
+      } else if (c.kind === 'choice') {
+        for (const b of input.children) b.classList.toggle('on', Number(b.dataset.value) === v);
+      } else if (c.kind === 'stepper') {
+        input.out.textContent = String(v);
+      } else if (c.kind === 'range') {
+        if (document.activeElement !== input) input.value = String(v);
+      } else {
+        input.checked = !!v;
+      }
+    }
+  }
+
+  _updateReadouts() {
+    if (!this.runtime) return;
+    const dl = $('#readouts');
+    if (!dl) return;
+    const list = this.runtime.readouts();
+    const sig = list.map((r) => r.key).join(',');
+    if (dl.dataset.sig !== sig) {
+      dl.dataset.sig = sig;
+      dl.innerHTML = '';
+      for (const r of list) dl.append(el('dt', '', r.label), el('dd'));
+    }
+    // 内核出现非有限值：状态格改报「数值异常」，每次故障只提示一次（内核此时保持上一状态）
+    const dyn = this.runtime.state.dyn || {};
+    const fault = !Number.isFinite(dyn.theta) || !Number.isFinite(dyn.omega);
+    if (fault && !this.faultShown) this.toast('数值异常，已保持上一状态；点「重置」恢复。', 'warn');
+    this.faultShown = fault;
+    list.forEach((r, i) => {
+      const dd = dl.children[i * 2 + 1];
+      if (fault && r.key === 'status') {
+        if (dd.textContent !== '数值异常') dd.textContent = '数值异常';
+        dd.className = 'warn';
+        return;
+      }
+      const text = r.text !== undefined ? r.text : `${r.value.toFixed(r.digits ?? 2)}${r.unit ? ` ${r.unit}` : ''}`;
+      if (dd.textContent !== text) dd.textContent = text;
+      dd.className = r.key === 'status' ? (r.text === '平衡' ? 'ok' : r.text === '摆动中' ? 'wait' : 'warn') : r.key === 'over' ? 'warn' : '';
+    });
+
+    // 杠杆还在摆动时不让记录：这时记下的状态既不是平衡也不是不平衡
+    const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';
+    const rec = $('#btn-record');
+    const rec2 = $('#data-record');
+    rec.disabled = rec2.disabled = swinging;
+    rec.title = swinging ? '杠杆还在摆动，等它停下来再记录' : '把当前读数记入数据表';
+    rec2.title = swinging ? '杠杆还在摆动，等它停下来再记录' : '记录一次';
+  }
+
+  renderConclusion() {
+    const p = $('#conclusion');
+    if (!p || !this.runtime) return;
+    const c = this.runtime.conclusion;
+    p.className = `conclusion ${c ? (c.ok ? 'ok' : 'fail') : ''}`;
+    p.textContent = c ? c.text : '记录几组数据后点上面的按钮。';
+  }
+
+  // ───────────── 数据弹窗 ─────────────
+
+  toggleData(force) {
+    const m = $('#data');
+    m.hidden = !(force ?? m.hidden);
+    if (!m.hidden) this._renderData();
+  }
+
+  _renderData() {
+    const { bench, runtime } = this;
+    if (!runtime) return;
+    const cols = bench.table.columns;
+    const thead = $('#data-thead');
+    thead.innerHTML = '';
+    const hr = el('tr');
+    hr.appendChild(el('th', '', '#'));
+    for (const c of cols) hr.appendChild(el('th', '', c.unit ? `${c.label} / ${c.unit}` : c.label));
+    hr.appendChild(el('th', '', ''));
+    thead.appendChild(hr);
+
+    const tbody = $('#data-tbody');
+    tbody.innerHTML = '';
+    if (!runtime.rows.length) {
+      const tr = el('tr', 'empty');
+      const td = el('td');
+      td.colSpan = cols.length + 2;
+      td.textContent = '还没有数据。调好器材后点「记录」。';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    runtime.rows.forEach((r, i) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', '', String(i + 1)));
+      for (const c of cols) {
+        const v = r[c.key];
+        tr.appendChild(el('td', c.key === 'status' && v !== '平衡' ? 'warn' : '', typeof v === 'number' ? v.toFixed(c.digits ?? 2) : String(v ?? '')));
+      }
+      const td = el('td');
+      const x = el('button', 'row-del', '×');
+      x.type = 'button';
+      x.title = '删除这一行';
+      x.addEventListener('click', () => runtime.removeRow(i));
+      td.appendChild(x);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    });
+
+    const chart = bench.charts[0];
+    const pts = chart ? runtime.chartPoints(chart) : [];
+    $('#data-empty').hidden = !chart || pts.length > 0;
+    $('#data-hint').textContent = chart ? `${chart.title}：只画平衡的组，共 ${pts.length} 组。` : '这个实验没有图线。';
+    $('#data-export').disabled = !runtime.rows.length;
+    $('#data-clear').disabled = !runtime.rows.length;
+    if (chart) {
+      const fit = chart.fit === 'none' ? null : linearFit(pts, { origin: chart.fit === 'origin' });
+      requestAnimationFrame(() => drawChart($('#data-chart'), { points: pts, fit, origin: chart.fit === 'origin', xLabel: chart.xLabel, yLabel: chart.yLabel }));
+    }
+  }
+
+  exportCSV() {
+    if (!this.runtime || !this.runtime.rows.length) {
+      this.toast('还没有实验数据可导出。');
+      return;
+    }
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+    this.app.download(`mechanics-lab-${this.bench.id}-${stamp}.csv`, this.runtime.csvText(), 'text/csv;charset=utf-8');
+    this.toast(`已导出 ${this.runtime.rows.length} 条数据（CSV 文件）。`);
+  }
+
   update(dt) {
     this._updateLabels();
+    this.liveTimer += dt;
+    if (this.liveTimer >= 0.1) {
+      this.liveTimer = 0;
+      this._updateReadouts();
+    }
   }
 }
