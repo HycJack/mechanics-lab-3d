@@ -4143,7 +4143,7 @@ git commit -m "test: 端到端全流程（3D 操作、记录、结论、存档�
 /** 启用测力计：作用点 pos（cm），拉环在挂钩下方 len 厘米、偏右 dx 厘米 */
 const withScale = (left, pos, len, dx = 0) => {
   const s = level({ left });
-  s.ops.scale = { on: true, pos, hx: pos + dx, hy: 28 - 4.66 - len, init: true };
+  s.ops.scale = { on: true, pos, hx: pos + dx, hy: lever.PIVOT_Y - 4.66 - len, init: true };
   return s;
 };
 
@@ -4162,7 +4162,7 @@ test('测力计：斜拉时力臂是支点到作用线的垂直距离', () => {
   const phi = (20 * Math.PI) / 180;
   const len = 14;
   const s = withScale({ n: 2, pos: 25 }, 15, len, len * Math.sin(phi));
-  s.ops.scale.hy = 28 - 4.66 - len * Math.cos(phi);
+  s.ops.scale.hy = lever.PIVOT_Y - 4.66 - len * Math.cos(phi);
   settle(s);
   assert.equal(lever.status(s), '平衡');
   assert.ok(Math.abs(val(s, 'F2') - 2) < 1e-6);
@@ -4187,7 +4187,7 @@ test('测力计：启用时右侧钩码清零；刚启用时拉环在挂钩正�
   lever.sanitize(s);
   assert.equal(s.ops.right.n, 0);
   assert.equal(s.ops.scale.hx, 15);
-  assert.ok(Math.abs(s.ops.scale.hy - (28 - 4.66 - 14)) < 1e-9);
+  assert.ok(Math.abs(s.ops.scale.hy - (lever.PIVOT_Y - 4.66 - 14)) < 1e-9);
   s.ops.scale.on = false;
   lever.sanitize(s);
   s.ops.scale.on = true;
@@ -4203,7 +4203,7 @@ test('测力计：带读数误差的记录仍在结论容差内', () => {
     [3, 10, 10, 13.5, 0],                      // 1.5 N × 10 cm
   ].map(([ln, lp, pos, len, dx]) => {
     const s = withScale({ n: ln, pos: lp }, pos, len, dx);
-    if (dx) s.ops.scale.hy = 25 - 4.66 - len * Math.cos(phi);
+    if (dx) s.ops.scale.hy = lever.PIVOT_Y - 4.66 - len * Math.cos(phi);
     return lever.capture(settle(s), true);
   });
   assert.equal(lever.conclude(rows).ok, true, JSON.stringify(rows));
