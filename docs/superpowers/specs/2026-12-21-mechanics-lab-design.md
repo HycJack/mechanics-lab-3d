@@ -134,6 +134,7 @@ export default {
   apparatus: ['杠杆尺', '钩码', '弹簧测力计'],
   steps: [/* 见 5.8 */],
   camera: { pos: [0, 31, 128], target: [0, 16, 0] },   // 默认视角
+  fitWidth: 72,                                          // 可选：默认视角必须完整看到的宽度（cm）；窗口窄时相机按它后退
 
   sim,
 
@@ -141,14 +142,16 @@ export default {
     { path: 'params.g', label: 'g', kind: 'select', options: [10, 9.8], unit: 'N/kg' },
     { path: 'ops.left.n', label: '左侧钩码', kind: 'stepper', min: 0, max: 4, step: 1 },
     { path: 'ops.left.pos', label: '左侧位置', kind: 'choice', options: [5, 10, 15, 20, 25], unit: 'cm' },
+    { path: 'ops.right.n', label: '右侧钩码', kind: 'stepper', min: 0, max: 4, step: 1, disabledWhen: { path: 'ops.scale.on', is: true } },
     // …
   ],
 
-  build(ctx) {                          // ctx = { state, hotspot(spec), scene }
+  build(ctx) {                          // ctx = { state, hotspot(spec) → spec, scene, readouts() }
     return {
       group,                            // THREE.Group，y = 0 为桌面
       sync(state, dt) {},               // 每帧调用
       labels(state) { return []; },     // 3D 浮标：[{ id, text, position }]
+      setAnnotations(on) {},            // 可选：标注开关（浮标、力臂色条、作用线）开合
     };
   },
 
@@ -156,10 +159,12 @@ export default {
     columns: [{ key: 'F1', label: 'F₁', unit: 'N', digits: 2 } /* … */],
     capture: (s, noise) => sim.capture(s, noise),
   },
-  charts: [{ title: 'F₁l₁ – F₂l₂', x: 'M2', y: 'M1', fit: 'origin', xLabel: 'F₂l₂ / (N·cm)', yLabel: 'F₁l₁ / (N·cm)' }],
+  charts: [{ title: 'F₁l₁ – F₂l₂', x: 'M2', y: 'M1', fit: 'origin', filter: (r) => r.status === '平衡', xLabel: 'F₂l₂ / (N·cm)', yLabel: 'F₁l₁ / (N·cm)' }],
   conclude: (rows) => sim.conclude(rows),
 };
 ```
+
+`ctx.readouts()` 返回当前读数列表（`[{ key, label, value, unit, digits, text? }]`，已按量具模型取整、带误差开关），供 `labels()` 取文字；`charts[].filter` 可选，只把满足条件的记录行画到图上；`controls[].disabledWhen: { path, is }` 可选，`path` 的值等于 `is` 时这一行整行隐藏并禁用（某种模式下没有意义的调节项）。
 
 ### 4.2 sim 内核
 
@@ -196,6 +201,8 @@ export function conclude(rows)               // → { ok, text }
 
 `path` 是 state 里的点分路径（如 `ops.left.n`）。`runtime.setControl(path, value)` 写入后立即 `sanitize`。控件与 3D 热点改的是同一份 `ops`，两条途径等价。
 
+可选字段 `disabledWhen: { path, is }`：`path` 的值等于 `is` 时这一行整行隐藏并禁用（例如启用测力计时右侧钩码个数与位置就没有意义）。
+
 ### 4.5 热点
 
 ```js
@@ -212,6 +219,7 @@ ctx.hotspot({
 ```
 
 - `ev`：`{ shiftKey, button }`，用来区分左键、右键、Shift+单击。
+- `ctx.hotspot(spec)` 登记热点并原样返回 `spec`：登记之后可以留着这个引用改 `label` 之类的字段（例如测力计启用后右侧挂孔的提示文字要换）。
 - `priority`：例如尺身整体是"轻推"热点、挂孔又是"单击"热点，同一对象取优先级高的。
 - `onEnd`：拖拽收尾用（例如把 `dyn.held` 置回 false）。
 - 隐藏（`visible = false`）或已移出场景的对象不参与拾取。看不见的命中代理用 `material.visible = false` 的网格（网格本身保持 `visible = true`）。
@@ -256,7 +264,7 @@ ctx.hotspot({
 | 平衡螺母 | 左右拖动（吸附 0.5 cm，行程 ±2 cm） | 改变 `ops.nutL` / `ops.nutR` |
 | 挂孔 | 单击 | 钩码挪到这个孔（一个都没有时挂 1 个）；已在这个孔时 +1，到 4 个后再点归零；右键或 Shift+单击 −1 |
 | 钩码 | 沿尺身拖动（只能在同侧） | 换孔（吸附到最近孔）；拖到本侧两端以外或支点附近（\|x\| < 3 cm）取下 |
-| 杠杆尺面（挂孔以外） | 上下拖动 | 轻推：偏角 = 抓取时的偏角 +（指针相对支点的方位角 − 抓取点相对支点的方位角），夹到 ±15°；拖动期间 ω = 0，松手后恢复动力学 |
+| 杠杆尺面（挂孔以外） | 上下拖动 | 轻推：偏角 = 抓取时的偏角 +（指针相对支点的方位角 − 抓取点相对支点的方位角），方位角之差折算到 (−π, π]，夹到 ±15°；拖动期间 ω = 0，松手后恢复动力学 |
 | 测力计拉环（启用时） | 在竖直平面内拖动 | 改变拉力大小与方向 |
 | 右侧挂孔（启用测力计时） | 单击 | 把测力计挂钩移到该孔 |
 
@@ -368,7 +376,7 @@ F₁l₁ – F₂l₂ 散点（只画平衡的组）+ 过原点拟合 `y = kx`�
 
 ## 7. 存档
 
-`localStorage['mech-lab:v1:<id>']` 存 `{ params, ops, rows, steps }`，改动后 0.4 s 防抖写入。地址栏 `#exp=<id>` 只决定进入哪个实验，不编码状态，不做分享链接。
+`localStorage['mech-lab:v1:<id>']` 存 `{ params, ops, rows, steps, noise }`（`noise` 是"读数误差"开关的状态），改动后 0.4 s 防抖写入。地址栏 `#exp=<id>` 只决定进入哪个实验，不编码状态，不做分享链接。
 
 ## 8. 错误处理
 

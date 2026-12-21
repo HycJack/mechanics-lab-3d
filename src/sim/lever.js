@@ -179,15 +179,17 @@ export function readouts(s, noise = false) {
   const F1 = o.left.n * M_WEIGHT * g;
   const l1 = quantize(o.left.pos, 0.1, noise);
   const sf = scaleForce(s);
+  const slack = !!sf && sf.F === 0;                      // 测力计松弛：没有拉力，也就没有力臂可言
   const F2 = sf ? quantize(sf.F, 0.1, noise) : o.right.n * M_WEIGHT * g;
   const l2 = sf ? quantize(sf.arm * 100, 0.1, noise) : quantize(o.right.pos, 0.1, noise);
   const list = [
     { key: 'F1', label: 'F₁', value: F1, unit: 'N', digits: 2 },
     { key: 'l1', label: 'l₁', value: l1, unit: 'cm', digits: 1 },
     { key: 'F2', label: 'F₂', value: F2, unit: 'N', digits: 2 },
-    { key: 'l2', label: 'l₂', value: l2, unit: 'cm', digits: 1 },
+    // 松弛时面板显示「—」，数值仍给 0：记录行与 F₂l₂ 照常有数字可存可算
+    slack ? { key: 'l2', label: 'l₂', value: 0, unit: 'cm', digits: 1, text: '—' } : { key: 'l2', label: 'l₂', value: l2, unit: 'cm', digits: 1 },
     { key: 'M1', label: 'F₁l₁', value: F1 * l1, unit: 'N·cm', digits: 2 },
-    { key: 'M2', label: 'F₂l₂', value: F2 * l2, unit: 'N·cm', digits: 2 },
+    { key: 'M2', label: 'F₂l₂', value: F2 * (slack ? 0 : l2), unit: 'N·cm', digits: 2 },
     { key: 'theta', label: '偏角', value: (s.dyn.theta * 180) / Math.PI, unit: '°', digits: 1 },
     { key: 'status', label: '状态', text: status(s) },
   ];
@@ -206,7 +208,8 @@ export function capture(s, noise = false) {
 
 /** 结论判断：至少 3 组平衡、F 与 l 都有变化、每组 F₁l₁ 与 F₂l₂ 相等（在容差内） */
 export function conclude(rows) {
-  const balanced = rows.filter((r) => r.status === '平衡');
+  // 调平后的空杠杆（F₁ = 0）不是证据：它只说明螺母调好了，没测任何一组力与力臂
+  const balanced = rows.filter((r) => r.status === '平衡' && r.F1 > 0);
   const tail = rows.length > balanced.length ? `另有 ${rows.length - balanced.length} 组不平衡，未计入。` : '';
   if (balanced.length < 3) return { ok: false, text: `平衡的数据不足 3 组，还不能得出结论。${tail}` };
   const fs = new Set(balanced.map((r) => r.F1));

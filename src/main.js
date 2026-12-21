@@ -25,6 +25,8 @@ let tween = null;
 function fly(pos, target, dur = 0.8) {
   tween = { t: 0, dur, p0: stage.camera.position.clone(), p1: new THREE.Vector3(...pos), t0: stage.controls.target.clone(), t1: new THREE.Vector3(...target) };
 }
+// 轨道控制器的 'start' 在每次按下画布时都会发（拖器材、点挂孔也算），而且发在热点拾取之前，
+// 所以不能用它判断"用户转过镜头"：改成记下预设视角的相机位置，窗口变化时只有相机还停在预设上才重摆
 stage.controls.addEventListener('start', () => (tween = null));
 
 const app = {
@@ -32,24 +34,40 @@ const app = {
   bench: null,
   runtime: null,
   view: null,
+  viewName: 'front',
+  preset: null,      // 当前预设视角的相机位置与目标
   pointer: null,
   showLabels: true,
 
-  /** 进入某个试验台；id 不可用时返回 false */
+  /** 进入某个试验台；id 不可用或搭建失败时返回 false */
   open(id) {
     const bench = getBench(id);
     if (!bench) return false;
     app.close();
     const runtime = new BenchRuntime(bench);
     const hotspots = [];
-    const view = bench.build({
-      state: runtime.state,
-      scene: stage.scene,
-      hotspot: (spec) => { hotspots.push(spec); return spec; },
-      readouts: () => runtime.readouts(),
-    });
-    stage.scene.add(view.group);
-    const pointer = new Pointer({ stage, hotspots, state: runtime.state, tip: document.getElementById('tip'), onTouch: () => runtime.touched() });
+    let view = null;
+    let pointer = null;
+    try {
+      view = bench.build({
+        state: runtime.state,
+        scene: stage.scene,
+        hotspot: (spec) => { hotspots.push(spec); return spec; },
+        readouts: () => runtime.readouts(),
+      });
+      app.view = view;
+      stage.scene.add(view.group);
+      pointer = new Pointer({ stage, hotspots, state: runtime.state, tip: document.getElementById('tip'), onTouch: () => runtime.touched() });
+      app.pointer = pointer;
+    } catch (e) {
+      // 试验台模块抛错：把半成品收干净（close() 释放模型、热点与存档定时器），用户留在首页并看到提示
+      console.error(e);
+      app.bench = bench;
+      app.runtime = runtime;
+      app.close();
+      ui.toast('这个试验台加载失败，已返回首页。', 'warn');
+      return false;
+    }
     app.bench = bench;
     app.runtime = runtime;
     app.view = view;
@@ -62,13 +80,16 @@ const app = {
     return true;
   },
 
-  /** 离开当前试验台：释放模型、热点与存档定时器 */
+  /** 离开当前试验台：释放模型、热点与存档定时器（半成品也照样收干净） */
   close() {
-    if (!app.view) return;
-    app.pointer.dispose();
+    if (!app.view) {
+      app.bench = app.runtime = app.view = app.pointer = null;
+      return;
+    }
+    app.pointer?.dispose();
     app.view.group.removeFromParent();
     disposeTree(app.view.group);
-    app.runtime.flush();
+    app.runtime?.flush();
     app.bench = app.runtime = app.view = app.pointer = null;
   },
 
@@ -87,17 +108,37 @@ const app = {
     stage.camera.setViewOffset(stage.width, stage.height, dw / 2, 0, stage.width, stage.height);
   },
 
+  /**
+   * 预设视角的相机距离：窗口不够宽时把 fitWidth（cm）宽的器材完整放进面板左侧的空白区。
+   * 空白区宽 freeW = 窗口宽 − 面板宽 − 28（两侧各留 14 px）；距离为 d 时空白区在目标深度上覆盖
+   * 2·d·tan(fov/2)·aspect·freeW/W 厘米，取刚好放得下 fitWidth 的距离。
+   */
+  fitDistance() {
+    const fit = app.bench?.fitWidth;
+    if (!fit) return 0;
+    const W = stage.width;
+    const H = stage.height;
+    const dock = document.getElementById('panel');
+    const freeW = W - (dock ? dock.getBoundingClientRect().width : 0) - 28;
+    if (freeW <= 0) return 0;
+    const fov = (stage.camera.fov * Math.PI) / 180;
+    return fit / (2 * Math.tan(fov / 2) * (W / H) * (freeW / W));
+  },
+
   setView(name, instant = false) {
     if (!app.bench) return;
     const cam = app.bench.camera;
     const target = new THREE.Vector3(...cam.target);
     const off = new THREE.Vector3(...cam.pos).sub(target);
-    const dist = off.length();
+    const baseDist = off.length();
+    const dist = Math.max(baseDist, app.fitDistance());
     const az0 = Math.atan2(off.x, off.z);
-    const el0 = Math.asin(off.y / dist);
+    const el0 = Math.asin(off.y / baseDist);
     const az = name === 'iso' ? az0 + (35 * Math.PI) / 180 : az0;
     const el = name === 'top' ? (85 * Math.PI) / 180 : name === 'iso' ? (25 * Math.PI) / 180 : el0;
     const pos = [target.x + dist * Math.cos(el) * Math.sin(az), target.y + dist * Math.sin(el), target.z + dist * Math.cos(el) * Math.cos(az)];
+    app.viewName = name;
+    app.preset = { pos: new THREE.Vector3(...pos), target: target.clone() };
     if (instant) {
       tween = null;
       stage.camera.position.set(...pos);
@@ -177,6 +218,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!app.runtime || ui.anyModalOpen) return;
   if (k === ' ') {
+    if (e.repeat) return;      // 按住空格不反复切换开始 / 暂停
     e.preventDefault();
     app.toggleRun();
   } else if (k === 'r') app.reset();
@@ -191,7 +233,12 @@ window.addEventListener('pagehide', () => app.runtime?.flush());
 
 function resize() {
   stage.setSize(window.innerWidth, window.innerHeight);
-  if (app.runtime) app.applyViewOffset();
+  if (app.runtime) {
+    app.applyViewOffset();
+    // 用户没转过镜头（相机还停在预设视角上）才按新的窗口尺寸把预设视角重摆一次
+    const p = app.preset;
+    if (p && !tween && stage.camera.position.distanceTo(p.pos) < 1e-3 && stage.controls.target.distanceTo(p.target) < 1e-3) app.setView(app.viewName, true);
+  }
 }
 window.addEventListener('resize', resize);
 resize();

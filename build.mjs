@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
 const dev = argv.includes('--dev');
-const common = { bundle: true, format: 'iife', minify: !dev, write: false, target: ['es2020'], legalComments: 'none', charset: 'utf8', logLevel: 'warning' };
+// 不设 legalComments：esbuild 打包时默认把 @license 之类的版权声明留在产物末尾（three.js 是 MIT，必须带着）
+const common = { bundle: true, format: 'iife', minify: !dev, write: false, target: ['es2020'], charset: 'utf8', logLevel: 'warning' };
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
 
 async function buildApp() {

@@ -47,6 +47,8 @@ export class Pointer {
   }
 
   dispose() {
+    // 按着热点就离开（比如一根手指拖着、另一根点了「返回」）：先把这次拖拽收尾，否则轨道控制器到页面关闭都停用
+    if (this.down) this.onUp({ type: 'dispose' });
     this.canvas.removeEventListener('pointerdown', this.onDown);
     this.canvas.removeEventListener('pointerleave', this.onLeave);
     this.canvas.removeEventListener('contextmenu', this.onContext);

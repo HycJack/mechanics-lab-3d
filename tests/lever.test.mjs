@@ -143,6 +143,21 @@ test('结论：不足 3 组 / F 或 l 没变化 / 偏差过大 / 混有不平衡
   assert.match(mixed.text, /另有 1 组不平衡/);
 });
 
+test('结论：调平后的空杠杆（F₁ = 0）不算证据', () => {
+  const real = [
+    [2, 10, 1, 20],
+    [3, 10, 2, 15],
+    [4, 5, 1, 20],
+  ].map(([ln, lp, rn, rp]) => lever.capture(settle(level({ left: { n: ln, pos: lp }, right: { n: rn, pos: rp } }))));
+  const empty = lever.capture(settle(level()));          // 两个螺母调平、没挂钩码的空杠杆
+  assert.equal(empty.F1, 0);
+  assert.equal(empty.status, '平衡');
+  const withEmpty = lever.conclude([empty, real[0], real[1]]);
+  assert.equal(withEmpty.ok, false);
+  assert.match(withEmpty.text, /不足 3 组/);
+  assert.equal(lever.conclude(real).ok, true);            // 三组真数据照常通过
+});
+
 test('sanitize：越界夹回、吸附、非法值回默认', () => {
   const s = make({ nutL: 7, nutR: -9, left: { n: 9, pos: 23 }, right: { n: -2, pos: 12 } });
   assert.equal(s.ops.nutL, 2);

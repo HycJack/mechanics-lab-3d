@@ -176,6 +176,14 @@ try {
   await page.click('#btn-data');
   await page.click('#data-tbody .row-del');
   check('删行后表格为空', (await page.$$eval('#data-tbody tr.empty', (els) => els.length)) === 1);
+  // 清空数据要两次点击：第一次只把按钮换成确认，第二次才真的清空
+  await page.click('#data-record');   // 记一行，让弹窗里有一行数据
+  const rowsBefore = await lab(() => window.__lab.app.runtime.rows.length);
+  await page.click('#data-clear');
+  const armed = await lab(() => ({ rows: window.__lab.app.runtime.rows.length, label: document.getElementById('data-clear').textContent }));
+  await page.click('#data-clear');
+  const cleared = await lab(() => ({ rows: window.__lab.app.runtime.rows.length, empty: document.querySelectorAll('#data-tbody tr.empty').length, label: document.getElementById('data-clear').textContent }));
+  check('清空数据：第一次点只确认，第二次点才清空', rowsBefore === 1 && armed.rows === 1 && armed.label === '再点一次确认清空' && cleared.rows === 0 && cleared.empty === 1 && cleared.label === '清空数据', `点一次：${JSON.stringify(armed)}；再点一次：${JSON.stringify(cleared)}`);
   await page.click('#data-close');
   await page.click('#btn-reset');
   check('重置：钩码清零，g 保留', (await lab(() => { const r = window.__lab.app.runtime; return r.getControl('ops.left.n') === 0 && r.getControl('ops.right.n') === 0 && r.getControl('params.g') === 10; })) === true);
@@ -227,7 +235,7 @@ try {
   const setups = [
     { lx: -10, ln: 2, rx: 20, rn: 1 },
     { lx: -10, ln: 3, rx: 15, rn: 2 },
-    { lx: -5, ln: 4, rx: 20, rn: 1 },
+    { lx: -25, ln: 2, rx: 25, rn: 2 },
   ];
   for (const { lx, ln, rx, rn } of setups) {
     await lab(() => { const r = window.__lab.app.runtime; r.setControl('ops.left.n', 0); r.setControl('ops.right.n', 0); });
@@ -289,6 +297,11 @@ try {
   check('小窗口：浮标都在窗口内', geo.tags.length >= 4 && geo.tags.every(([l, t, r, b]) => l >= 0 && t >= 0 && r <= geo.vw && b <= geo.vh), `${geo.tags.length} 个浮标 ${JSON.stringify(geo.tags)}`);
   check('小窗口：浮标不压在右侧面板上', geo.tags.length >= 4 && geo.tags.every(([l, t, r, b]) => r <= geo.panel[0] || l >= geo.panel[2] || b <= geo.panel[1] || t >= geo.panel[3]), `${JSON.stringify(geo.tags)} vs 面板 ${JSON.stringify(geo.panel)}`);
   check('浮标层叠在面板之下', await lab(() => Number(getComputedStyle(document.getElementById('labels')).zIndex) < Number(getComputedStyle(document.getElementById('panel')).zIndex)));
+  // 4:3 窗口：默认视角要把两个平衡螺母都留在面板左侧的空白区里（调平是第一步，螺母不能被挤出画面或压在面板下）
+  await page.setViewport({ width: 1024, height: 768, deviceScaleFactor: 1 });
+  await frames(3);   // 视口变了要重摆相机与画面偏移，等几帧再读屏幕坐标
+  const nuts = await lab(() => ({ L: window.__lab.app.screenOf('nutL'), R: window.__lab.app.screenOf('nutR'), dockLeft: document.getElementById('panel').getBoundingClientRect().left }));
+  check('1024×768：两个平衡螺母都在面板左侧的空白区内', nuts.L.x > 0 && nuts.L.x < nuts.dockLeft && nuts.R.x > 0 && nuts.R.x < nuts.dockLeft, JSON.stringify(nuts));
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
 
   // 返回

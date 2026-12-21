@@ -21,6 +21,7 @@ export class UI {
     this.view = null;
     this.tags = new Map();
     this.liveTimer = 0;
+    this.clearTimer = 0;
     this.home = $('#home');
     this.lab = $('#lab');
     this.labelsBox = $('#labels');
@@ -54,9 +55,17 @@ export class UI {
     $('#data-close').addEventListener('click', () => this.toggleData(false));
     $('#data-record').addEventListener('click', () => this.app.record());
     $('#data-export').addEventListener('click', () => this.exportCSV());
+    // 清空数据分两步：第一次点只把按钮换成"再点一次确认清空"，3 秒内再点一次才真的清空；
+    // 超时、开关弹窗、任何别的操作都会取消（见 _cancelClear）
     $('#data-clear').addEventListener('click', () => {
-      if (this.runtime) this.runtime.clearRows();
-      this.toast('实验数据已清空。');
+      if (this.clearTimer) {
+        this._cancelClear();
+        if (this.runtime) this.runtime.clearRows();
+        this.toast('实验数据已清空。');
+        return;
+      }
+      $('#data-clear').textContent = '再点一次确认清空';
+      this.clearTimer = setTimeout(() => this._cancelClear(), 3000);
     });
   }
 
@@ -111,6 +120,7 @@ export class UI {
     this.bench = bench;
     this.runtime = runtime;
     this.view = view;
+    this._cancelClear();   // 换了试验台：上一个试验台的清空确认不算数
     this.home.hidden = true;
     this.lab.hidden = false;
     $('#lab-title').textContent = bench.name;
@@ -126,6 +136,7 @@ export class UI {
 
   /** 运行时每次发事件都会调用 */
   onRuntime() {
+    if (this.clearTimer) this._cancelClear();   // 确认期间做了别的操作（记录、调器材……）：这次清空作废
     const n = this.runtime ? this.runtime.rows.length : 0;
     const badge = $('#data-count');
     badge.hidden = n === 0;
@@ -170,6 +181,7 @@ export class UI {
 
   closeModals() {
     for (const m of document.querySelectorAll('.modal')) m.hidden = true;
+    this._cancelClear();   // Esc 关弹窗同样算"别的操作"
   }
 
   toast(text, kind = '') {
@@ -401,7 +413,16 @@ export class UI {
   toggleData(force) {
     const m = $('#data');
     m.hidden = !(force ?? m.hidden);
+    this._cancelClear();   // 关弹窗算"别的操作"：没点第二次就不清空
     if (!m.hidden) this._renderData();
+  }
+
+  /** 收回"再点一次确认清空"：按钮恢复原样，计时器清掉 */
+  _cancelClear() {
+    clearTimeout(this.clearTimer);
+    this.clearTimer = 0;
+    const b = $('#data-clear');
+    if (b) b.textContent = '清空数据';
   }
 
   _renderData() {

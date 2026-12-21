@@ -95,11 +95,29 @@ try {
     }
   };
   const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+  /** 等 n 帧画面（无头软件渲染约 1 帧/秒）：模型要等下一帧才同步到内核状态 */
+  const frames = (n = 2) => page.evaluate((n) => new Promise((res) => {
+    const tick = () => (n-- > 0 ? requestAnimationFrame(tick) : res());
+    tick();
+  }), n);
 
   // 1) 初始：右端下沉
   await waitStatus('右端下沉');
   let s = await snap();
   check('初始右端下沉约 8.5°', s.theta < -0.13 && s.theta > -0.165, `θ = ${s.theta}`);
+
+  // 1b) 左半段轻推：抓着 x = −25 的尺面向下拖 3 cm，指针会越过支点高度那条射线——
+  //     方位角之差若不折算就会跳 2π，偏角被夹到限位（−15°）；折算后应当朝水平方向转约 7°
+  const thStart = (await snap()).theta;
+  await drag(await screenOf('[-25,-2.2,0.3]'), await screenOf('[-25,-2.2,0.3]', [0, -3, 0]), { release: false });
+  await frames(2);   // 模型等一帧才同步到内核状态
+  const nudge = await page.evaluate(() => {
+    const { runtime, view } = window.__bench;
+    return { theta: runtime.state.dyn.theta, held: runtime.state.dyn.held, rot: view.group.getObjectByName('lever-beam').rotation.z };
+  });
+  check('左半段轻推越过支点高度：朝水平方向转，模型跟着偏角', nudge.held && nudge.theta < 0 && nudge.theta > thStart - 0.1 && nudge.rot === nudge.theta, `θ₀ = ${thStart}, θ = ${nudge.theta}, rotation.z = ${nudge.rot}`);
+  await page.mouse.up();
+  await waitStatus('右端下沉');
 
   // 2) 拖螺母调平：右螺母左移 1.5 cm，再左螺母左移 1.5 cm
   await drag(await screenOf('nutR'), await screenOf('nutR', [-1.5, 0, 0]));

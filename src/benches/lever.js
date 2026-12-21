@@ -28,6 +28,7 @@ export default {
     '打开「数据」作图，点「得出结论」。',
   ],
   camera: { pos: [0, 31, 128], target: [0, 16, 0] },
+  fitWidth: 72,                                                // 默认视角必须完整看到的宽度（cm）：螺杆两端 + 螺母
   sim,
   controls: [
     { path: 'params.g', label: 'g', kind: 'select', options: [10, 9.8], unit: 'N/kg' },
@@ -81,7 +82,10 @@ export default {
       onDrag(s, { point, first }) {
         const a = Math.atan2(point.y - sim.PIVOT_Y, point.x);
         if (first) { push.a0 = a; push.th0 = s.dyn.theta; }
-        s.dyn.theta = THREE.MathUtils.clamp(push.th0 + (a - push.a0), -sim.THETA_MAX, sim.THETA_MAX);
+        // 方位角之差折算到 (−π, π]：指针越过支点高度的那条射线时两个 atan2 会差出 2π，不折算就会被夹到限位
+        let da = a - push.a0;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        s.dyn.theta = THREE.MathUtils.clamp(push.th0 + da, -sim.THETA_MAX, sim.THETA_MAX);
         s.dyn.omega = 0;
         s.dyn.held = true;
       },
@@ -272,12 +276,13 @@ export default {
             armLine.scale.x = Math.max(0.001, sf.arm * 100);
             armLine.position.set(footX / 2, sim.PIVOT_Y + fy * 50, 1.0);
             armLine.rotation.z = Math.atan2(fy, fx);
-            // 直角标记：垂足处两条 0.6 cm 的短边（一条朝支点，一条沿拉力方向）
-            if (sf.arm > 1e-6) {
-              const a = 0.6;
-              const nx = -fx / sf.arm, ny = -fy / sf.arm;          // 垂足 → 支点
+            // 直角标记：垂足处一个 a = 0.6 cm 的方角——A 平行于力臂、沿作用线外移 a；B 平行于作用线、沿力臂外移 a。
+            // A 若从垂足画起会整条埋在同色同 z 的力臂条里，方角就只剩一条边；力臂比 a 还短时方角会越过支点，不画
+            const a = 0.6;
+            if (sf.arm * 100 >= a) {
+              const nx = -fx / sf.arm, ny = -fy / sf.arm;          // 垂足 → 支点（单位向量）
               corner[0].visible = corner[1].visible = true;
-              corner[0].position.set(footX + (nx * a) / 2, footY + (ny * a) / 2, 1.0);
+              corner[0].position.set(footX + sf.ux * a + (nx * a) / 2, footY + sf.uy * a + (ny * a) / 2, 1.0);
               corner[0].rotation.z = Math.atan2(ny, nx);
               corner[1].position.set(footX + nx * a + (sf.ux * a) / 2, footY + ny * a + (sf.uy * a) / 2, 1.0);
               corner[1].rotation.z = Math.atan2(sf.uy, sf.ux);
@@ -303,10 +308,11 @@ export default {
       const out = [];
       const sf = sim.scaleForce(s);
       const left = s.ops.left;
+      // 力臂浮标贴在臂的中点；臂很短（5 cm）时中点离支点太近，浮标会盖住刀承，所以离支点最少 6 cm
       if (left.n) {
         const p = hangPoint(s, 'left', -1);
         out.push({ id: 'F1', text: `${r.F1.label} = ${fmt(r.F1.value, 2)} ${r.F1.unit}`, position: new THREE.Vector3(p.x, p.y - (left.n - 1) * WEIGHT.pitch + WEIGHT.bottomY - 0.9, 0) });
-        out.push({ id: 'l1', text: `${r.l1.label} = ${fmt(r.l1.value, 1)} ${r.l1.unit}`, position: beamPoint(s, -left.pos / 2, BEAM.top + 1.1) });
+        out.push({ id: 'l1', text: `${r.l1.label} = ${fmt(r.l1.value, 1)} ${r.l1.unit}`, position: beamPoint(s, -Math.max(left.pos / 2, 6), BEAM.top + 1.1) });
       }
       if (sf) {
         const foot = sf.px * sf.uy - sf.py * sf.ux;
@@ -316,7 +322,7 @@ export default {
         const right = s.ops.right;
         const p = hangPoint(s, 'right', 1);
         out.push({ id: 'F2', text: `${r.F2.label} = ${fmt(r.F2.value, 2)} ${r.F2.unit}`, position: new THREE.Vector3(p.x, p.y - (right.n - 1) * WEIGHT.pitch + WEIGHT.bottomY - 0.9, 0) });
-        out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: beamPoint(s, right.pos / 2, BEAM.top + 1.1) });
+        out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: beamPoint(s, Math.max(right.pos / 2, 6), BEAM.top + 1.1) });
       }
       return out;
     }

@@ -82,14 +82,12 @@ export class BenchRuntime {
   setControl(path, value) {
     setPath(this.state, path, value);
     this.sim.sanitize(this.state);
-    this.conclusion = null;
     this.emit('control');
   }
 
   /** 热点回调改完 ops 后调用 */
   touched() {
     this.sim.sanitize(this.state);
-    this.conclusion = null;
     this.emit('ops');
   }
 
@@ -125,7 +123,6 @@ export class BenchRuntime {
   reset() {
     this.sim.reset(this.state);
     this.sim.sanitize(this.state);
-    this.conclusion = null;
     this.emit('reset');
   }
 
