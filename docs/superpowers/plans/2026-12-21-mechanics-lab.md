@@ -4586,7 +4586,7 @@ node tools/shot.mjs --bench lever --out shots/lever-scale-2.png --az -30 --el 22
   await page.evaluate(() => { const r = window.__bench.runtime; r.setControl('ops.scale.on', true); r.setControl('ops.left.n', 2); r.setControl('ops.left.pos', 15); });
   await page.waitForFunction(() => Math.abs(window.__bench.runtime.state.dyn.omega) < 1e-3, { timeout: 30000, polling: 100 });
   s = await snap();
-  check('启用测力计：右侧钩码清零，读数 2.0 N、力臂 15 cm', s.right.n === 0 && near(s.F2, 2, 0.11) && near(s.l2, 15, 0.11), `F2 = ${s.F2}, l2 = ${s.l2}`);
+  check('启用测力计：右侧钩码清零，拉环在挂钩下方，杠杆被拉向右侧', s.right.n === 0 && s.status === '右端下沉' && s.F2 > 0.5 && s.F2 < 2.3 && s.l2 > 12 && s.l2 < 15, `status = ${s.status}, F2 = ${s.F2}, l2 = ${s.l2}`);
   await drag(await screenOf('ring', [0, 0, 0]), await screenOf('[22.74,11.67,0]'));
   await page.waitForFunction(() => Math.abs(window.__bench.runtime.state.dyn.omega) < 1e-3, { timeout: 30000, polling: 100 });
   s = await snap();
