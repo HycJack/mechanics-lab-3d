@@ -1574,10 +1574,11 @@ const CLICK_SLOP = 4; // px：移动不超过它算点击
 const _n = new THREE.Vector3();
 const _v = new THREE.Vector3();
 
-/** 对象及其所有祖先是否可见（隐藏的热点不参与拾取） */
-function isShown(obj) {
-  for (let o = obj; o; o = o.parent) if (!o.visible) return false;
-  return true;
+/** 对象及其所有祖先是否可见、且仍挂在场景里（隐藏或已移除的热点不参与拾取） */
+function isShown(obj, scene) {
+  let o = obj;
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return o === scene;
 }
 
 export class Pointer {
@@ -1601,18 +1602,24 @@ export class Pointer {
     this.down = null;
     this.hoverEvent = null;
     this.wasEnabled = true;
+    this.onContext = (e) => e.preventDefault();
     this.canvas.addEventListener('pointerdown', this.onDown);
+    this.canvas.addEventListener('pointerleave', this.onLeave);
+    this.canvas.addEventListener('contextmenu', this.onContext);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('blur', this.onBlur);
   }
 
   dispose() {
     this.canvas.removeEventListener('pointerdown', this.onDown);
+    this.canvas.removeEventListener('pointerleave', this.onLeave);
+    this.canvas.removeEventListener('contextmenu', this.onContext);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
     window.removeEventListener('pointercancel', this.onUp);
+    window.removeEventListener('blur', this.onBlur);
     this.canvas.style.cursor = '';
     this._showTip('', 0, 0);
   }
@@ -1623,23 +1630,24 @@ export class Pointer {
     this.raycaster.setFromCamera(this.ndc, this.stage.camera);
   }
 
-  /** 命中的最近热点：{ hs, point }（世界坐标）或 null。只考虑可见的热点。 */
+  /** 命中的最近热点：{ hs, point }（世界坐标）或 null。隐藏或已移出场景的对象不算命中。 */
   pick(e) {
     this._setRay(e);
+    const scene = this.stage.scene;
     const map = new Map();
     const roots = [];
     for (const hs of this.hotspots) {
-      if (!hs.object || !isShown(hs.object)) continue;
+      if (!hs.object || !isShown(hs.object, scene)) continue;
       roots.push(hs.object);
       hs.object.traverse((o) => {
         const cur = map.get(o);
         if (!cur || (hs.priority || 0) >= (cur.priority || 0)) map.set(o, hs);
       });
     }
-    const hits = this.raycaster.intersectObjects(roots, true);
-    if (!hits.length) return null;
-    const hs = map.get(hits[0].object);
-    return hs ? { hs, point: hits[0].point.clone() } : null;
+    // three 的射线检测不看 visible：逐个跳过隐藏的命中
+    const hit = this.raycaster.intersectObjects(roots, true).find((h) => isShown(h.object, scene));
+    const hs = hit ? map.get(hit.object) : null;
+    return hs ? { hs, point: hit.point.clone() } : null;
   }
 
   /** 指针射线与拖拽平面的交点（没有则 null） */
@@ -1657,12 +1665,12 @@ export class Pointer {
   }
 
   onDown = (e) => {
-    if (e.target !== this.canvas) return;
+    if (e.target !== this.canvas || this.down) return;       // 已有一次操作在进行：忽略第二根手指
     const hit = this.pick(e);
     if (!hit) return;
     this.wasEnabled = this.controls.enabled;
     this.controls.enabled = false;
-    this.down = { hs: hit.hs, grab: hit.point, x: e.clientX, y: e.clientY, moved: false, ev: { shiftKey: e.shiftKey, button: e.button } };
+    this.down = { hs: hit.hs, grab: hit.point, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ev: { shiftKey: e.shiftKey, button: e.button } };
     this.canvas.style.cursor = hit.hs.kind === 'click' ? 'pointer' : 'grabbing';
     this._showTip('', 0, 0);
     if (hit.hs.kind === 'drag') {
@@ -1677,6 +1685,7 @@ export class Pointer {
       this.hoverEvent = e;
       return;
     }
+    if (e.pointerId !== d.id) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_SLOP) d.moved = true;
     if (!d.moved || d.hs.kind !== 'drag') return;
     const p = this._planePoint(e, d.hs.plane || 'view', d.grab, new THREE.Vector3());
@@ -1685,15 +1694,23 @@ export class Pointer {
     this.onTouch();
   };
 
-  onUp = () => {
+  onUp = (e) => {
     const d = this.down;
-    if (!d) return;
+    if (!d || (e.pointerId !== undefined && e.pointerId !== d.id)) return;
     this.down = null;
     this.controls.enabled = this.wasEnabled;
     this.canvas.style.cursor = '';
-    if (!d.moved) d.hs.onClick?.(this.state, d.ev);
+    if (e.type === 'pointerup' && !d.moved) d.hs.onClick?.(this.state, d.ev);   // 取消（pointercancel / 失焦）不算点击
     if (d.hs.kind === 'drag') d.hs.onEnd?.(this.state);
     this.onTouch();
+  };
+
+  /** 窗口失焦：按"取消"收尾，免得轨道控制器一直停用 */
+  onBlur = () => this.onUp({ type: 'blur' });
+
+  onLeave = () => {
+    this.canvas.style.cursor = '';
+    this._showTip('', 0, 0);
   };
 
   /** 每帧调用：处理悬停（光标与提示） */
@@ -1831,15 +1848,18 @@ import { basePlate, mesh, roundedBoxGeometry, cylGeometry } from '../core/kit.js
 import { M } from '../core/materials.js';
 
 const sim = {
-  createState: () => ({ params: {}, ops: { clicks: 0, x: 0, y: 0, v: 0 }, dyn: {}, t: 0 }),
+  createState: () => ({ params: {}, ops: { clicks: 0, x: 0, z: 0, bx: 0, y: 0, vy: 0, vz: 0 }, dyn: {}, t: 0 }),
   sanitize: (s) => s,
   step: (s, dt) => { s.t += dt; },
-  reset: (s) => { Object.assign(s.ops, { clicks: 0, x: 0, y: 0, v: 0 }); },
+  reset: (s) => { Object.assign(s.ops, { clicks: 0, x: 0, z: 0, bx: 0, y: 0, vy: 0, vz: 0 }); },
   readouts: (s) => [
     { key: 'clicks', label: '点击次数', value: s.ops.clicks, unit: '', digits: 0 },
-    { key: 'x', label: '水平拖拽', value: s.ops.x, unit: 'cm', digits: 1 },
-    { key: 'y', label: '竖直拖拽', value: s.ops.y, unit: 'cm', digits: 1 },
-    { key: 'v', label: '视角拖拽', value: s.ops.v, unit: 'cm', digits: 1 },
+    { key: 'x', label: '水平拖拽 x', value: s.ops.x, unit: 'cm', digits: 1 },
+    { key: 'z', label: '水平拖拽 z', value: s.ops.z, unit: 'cm', digits: 1 },
+    { key: 'bx', label: '竖直拖拽 x', value: s.ops.bx, unit: 'cm', digits: 1 },
+    { key: 'y', label: '竖直拖拽 y', value: s.ops.y, unit: 'cm', digits: 1 },
+    { key: 'vy', label: '视角拖拽 y', value: s.ops.vy, unit: 'cm', digits: 1 },
+    { key: 'vz', label: '视角拖拽 z', value: s.ops.vz, unit: 'cm', digits: 1 },
   ],
   capture: (s) => ({ ...s.ops }),
   conclude: () => ({ ok: true, text: '' }),
@@ -1860,50 +1880,64 @@ export default {
   conclude: (rows) => sim.conclude(rows),
 
   build(ctx) {
-    const { state } = ctx;
     const group = new THREE.Group();
     const base = basePlate({ w: 44, d: 20, h: 1, screws: true });
     group.add(base);
     const top = base.userData.top;
-    const start = { x: 0, y: 0, v: 0 };
+    const start = { x: 0, z: 0, bx: 0, y: 0, vy: 0, vz: 0 };
 
     // 1) 单击按钮
     const button = mesh(cylGeometry(1.3, 1.2, 40), M.plastic(0xc8201f), { pos: [-14, top, 0], name: 'button' });
     group.add(button);
     ctx.hotspot({ object: button, kind: 'click', label: '按钮（单击）', onClick(s) { s.ops.clicks++; } });
 
-    // 2) 水平面拖拽（xz）
+    // 2) 水平面拖拽（xz）：记录 x、z 两个分量
     const blockA = mesh(roundedBoxGeometry(3, 2, 3, 0.15), M.wood(), { pos: [-4, top + 1, 4], name: 'blockA' });
     group.add(blockA);
     ctx.hotspot({
       object: blockA, kind: 'drag', plane: 'xz', label: '水平拖拽',
-      onDrag(s, { delta, first }) { if (first) start.x = s.ops.x; s.ops.x = start.x + delta.x; },
+      onDrag(s, { delta, first }) {
+        if (first) { start.x = s.ops.x; start.z = s.ops.z; }
+        s.ops.x = start.x + delta.x;
+        s.ops.z = start.z + delta.z;
+      },
     });
 
-    // 3) 竖直面拖拽（xy）
+    // 3) 竖直面拖拽（xy）：记录 x、y 两个分量
     const board = mesh(roundedBoxGeometry(8, 12, 0.6, 0.1), M.wood(0xb98a55), { pos: [8, top + 6, -6], name: 'board' });
     group.add(board);
     const blockB = mesh(roundedBoxGeometry(2.4, 2.4, 1.2, 0.12), M.plastic(0x1f56b0), { pos: [8, top + 4, -5.1], name: 'blockB' });
     group.add(blockB);
     ctx.hotspot({
       object: blockB, kind: 'drag', plane: 'xy', label: '竖直拖拽',
-      onDrag(s, { delta, first }) { if (first) start.y = s.ops.y; s.ops.y = start.y + delta.y; },
+      onDrag(s, { delta, first }) {
+        if (first) { start.bx = s.ops.bx; start.y = s.ops.y; }
+        s.ops.bx = start.bx + delta.x;
+        s.ops.y = start.y + delta.y;
+      },
     });
 
-    // 4) 正对相机的平面拖拽（view）
+    // 4) 正对相机的平面拖拽（view）：记录 y、z 两个分量
     const ball = mesh(new THREE.SphereGeometry(1.3, 32, 20), M.brass(), { pos: [17, top + 7, 2], name: 'ball' });
     group.add(ball);
     ctx.hotspot({
       object: ball, kind: 'drag', plane: 'view', label: '视角拖拽',
-      onDrag(s, { delta, first }) { if (first) start.v = s.ops.v; s.ops.v = start.v + delta.x; },
+      onDrag(s, { delta, first }) {
+        if (first) { start.vy = s.ops.vy; start.vz = s.ops.vz; }
+        s.ops.vy = start.vy + delta.y;
+        s.ops.vz = start.vz + delta.z;
+      },
     });
 
     return {
       group,
       sync(s) {
         blockA.position.x = -4 + s.ops.x;
+        blockA.position.z = 4 + s.ops.z;
+        blockB.position.x = 8 + s.ops.bx;
         blockB.position.y = top + 4 + s.ops.y;
-        ball.position.x = 17 + s.ops.v;
+        ball.position.y = top + 7 + s.ops.vy;
+        ball.position.z = 2 + s.ops.vz;
       },
       labels() { return []; },
     };
@@ -1996,13 +2030,22 @@ try {
   await page.mouse.click(btn.x, btn.y);
   check('单击按钮两次 → clicks = 2', (await ops()).clicks === 2);
 
-  // 三种拖拽平面：各拖 3 cm（从实际抓取点算起）
-  await dragBy('blockA', [3, 0, 0]);
-  check('水平面拖拽 3 cm', near((await ops()).x, 3), `x = ${(await ops()).x}`);
-  await dragBy('blockB', [0, 3, 0]);
-  check('竖直面拖拽 3 cm', near((await ops()).y, 3), `y = ${(await ops()).y}`);
-  await dragBy('ball', [3, 0, 0]);
-  check('正对相机平面拖拽 3 cm', near((await ops()).v, 3), `v = ${(await ops()).v}`);
+  // 三种拖拽平面：各拖一个只属于自己平面的位移（从实际抓取点算起），两个分量都要对
+  await dragBy('blockA', [3, 0, 2]);
+  let o = await ops();
+  check('水平面拖拽 (3, 0, 2)', near(o.x, 3) && near(o.z, 2), `x = ${o.x}, z = ${o.z}`);
+  await dragBy('blockB', [2, 3, 0]);
+  o = await ops();
+  check('竖直面拖拽 (2, 3, 0)', near(o.bx, 2) && near(o.y, 3), `bx = ${o.bx}, y = ${o.y}`);
+  const inView = await page.evaluate(() => {
+    const { THREE, stage } = window.__bench;
+    const n = stage.camera.getWorldDirection(new THREE.Vector3());
+    const v = new THREE.Vector3(0, -n.z, n.y).normalize().multiplyScalar(3);   // 相机平面内、与视线垂直的 3 cm
+    return [v.x, v.y, v.z];
+  });
+  await dragBy('ball', inView);
+  o = await ops();
+  check('正对相机平面拖拽 3 cm', near(o.vy, inView[1]) && near(o.vz, inView[2]), `vy = ${o.vy}, vz = ${o.vz}`);
 
   // 拖拽后再拖：位移是增量的
   await dragBy('blockA', [2, 0, 0]);
@@ -2017,17 +2060,34 @@ try {
   await drag(btn, { x: btn.x + 80, y: btn.y - 40 });
   check('按住拖走不算点击', (await ops()).clicks === 3);
 
-  // 悬停提示
+  // 取消（pointercancel）不算点击
+  await page.mouse.move(btn.x, btn.y);
+  await page.mouse.down();
+  await page.evaluate(() => document.getElementById('c').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true })));
+  await page.mouse.up();
+  check('pointercancel 不算点击', (await ops()).clicks === 3);
+
+  // 隐藏的热点不参与拾取
+  const before = await ops();
+  await page.evaluate(() => { window.__bench.view.group.getObjectByName('blockB').visible = false; });
+  const b = await screenOf('blockB');
+  await drag(b, { x: b.x + 60, y: b.y - 30 });
+  check('隐藏的热点拖不动', JSON.stringify(await ops()) === JSON.stringify(before));
+  await page.evaluate(() => { window.__bench.view.group.getObjectByName('blockB').visible = true; });
+
+  // 悬停提示；离开画布后消失
   const a = await screenOf('blockA');
   await page.mouse.move(a.x, a.y);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const tip = await page.evaluate(() => ({ on: document.getElementById('tip').classList.contains('on'), text: document.getElementById('tip').textContent }));
   check('悬停显示提示', tip.on && tip.text === '水平拖拽', JSON.stringify(tip));
+  await page.evaluate(() => document.getElementById('c').dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1 })));
+  check('离开画布后提示消失', (await page.evaluate(() => document.getElementById('tip').classList.contains('on'))) === false);
 
   // 点击空白处不改变任何东西
-  const before = await ops();
+  const still = await ops();
   await page.mouse.click(8, 8);
-  check('点击空白处无效果', JSON.stringify(await ops()) === JSON.stringify(before));
+  check('点击空白处无效果', JSON.stringify(await ops()) === JSON.stringify(still));
 
   check('没有页面错误', errors.length === 0, errors.join(' | '));
 } catch (e) {

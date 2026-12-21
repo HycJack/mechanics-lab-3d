@@ -214,6 +214,8 @@ ctx.hotspot({
 - `ev`：`{ shiftKey, button }`，用来区分左键、右键、Shift+单击。
 - `priority`：例如尺身整体是"轻推"热点、挂孔又是"单击"热点，同一对象取优先级高的。
 - `onEnd`：拖拽收尾用（例如把 `dyn.held` 置回 false）。
+- 隐藏（`visible = false`）或已移出场景的对象不参与拾取。看不见的命中代理用 `material.visible = false` 的网格（网格本身保持 `visible = true`）。
+- 只有 `pointerup` 才算点击；`pointercancel` 与窗口失焦按"取消"收尾（调用 `onEnd`，不调用 `onClick`）。一次只跟踪一个指针，第二根手指被忽略。
 - `point`：指针射线与拖拽平面的交点（世界坐标，cm）。拖拽平面：`view` = 过抓取点、法线为相机方向；`xy` = 过抓取点、法线 +Z；`xz` = 过抓取点、法线 +Y。
 - `delta`：相对抓取点的世界位移。
 - `first`：本次拖拽的第一次调用，用来记录起始值。
