@@ -2176,10 +2176,12 @@ git commit -m "feat: 预览页、热点交互（单击/三种拖拽平面）与�
 - Produces:
   - `buildStand({ pivotY = 28 }) → Group`：原点在底座底面中心；`userData.pivotY`；刀承 V 形槽的槽底在 (0, pivotY, 0)。
   - `buildLeverBeam({ holes = [5, 10, 15, 20, 25] }) → Group` 与常量 `BEAM`：原点在支点（刀口）；尺身沿 X，中线在 y = −2.5；`userData.setNuts(nutL, nutR)`（cm，向右为正）；子对象命名 `nutL`、`nutR`。
-  - `buildHookWeight() → Group` 与常量 `WEIGHT`：原点在挂点，向下延伸；`WEIGHT.pitch = 3.7`（串联间距）、`WEIGHT.bottomY = -2.95`。
+  - `buildHookWeight() → Group` 与常量 `WEIGHT`：原点在挂点，向下延伸；`WEIGHT.pitch = 3.7`（串联间距）、`WEIGHT.bottomY = -2.95`。另导出配合尺寸 `HOOK = { arcR: 0.2, wireR: 0.07, eyeR: 0.3, eyeWireR: 0.07 }` 与 `eyeCenterY(hangY)`（羊眼圈心相对挂点的高度）。
   - `BEAM` 常量：`{ length: 60, height: 3, thick: 0.6, top: -1.0, holeY: -3.35, hangDrop: 4.66, nutMid: 32.5, nutY: -2.5, rodEnd: 35.2 }`——与内核的 `D_HANG = 0.0466 m` 对应。
 
 - [ ] **Step 1: 写 `src/apparatus/stand.js`**
+
+> **实现说明（以 `src/apparatus/*.js` 为准）**：本任务的最终代码与下面 Step 1–4 的代码块不同——支架的立柱立在尺身平面之后（轴线 z ≈ −2.7），顶端是黑色顶块加两根 45° 导轨合成的 V 形槽；支点刀半角 30°（留出 ±15° 倾斜余量），下面垫一块钢鞍板；钩码与羊眼共用 `hook-weight.js` 导出的 `HOOK` 配合尺寸与 `eyeCenterY()`；支点高度 28 cm。原因：Step 1 的立柱在 z = 0，会从尺身正中穿过。
 
 ```js
 // 杠杆支架：铸铁底座 + 钢立柱 + 钢制刀承（顶面 V 形槽）。原点在底座底面中心，支点在 (0, pivotY, 0)。
@@ -2465,11 +2467,12 @@ import * as THREE from 'three';
 import * as sim from '../sim/lever.js';
 import { buildStand } from '../apparatus/stand.js';
 import { buildLeverBeam, BEAM } from '../apparatus/lever-beam.js';
-import { buildHookWeight, WEIGHT } from '../apparatus/hook-weight.js';
+import { buildHookWeight, WEIGHT, HOOK, eyeCenterY } from '../apparatus/hook-weight.js';
 
 const AMBER = 0xf0a63a;
 const CYAN = 0x48cfe0;
-const EYE = BEAM.hangDrop - 0.32;          // 羊眼中心在支点下方的距离（cm）
+const EYE = -eyeCenterY(-BEAM.hangDrop);                            // 羊眼中心在支点下方的距离（cm）
+const HANG = HOOK.arcR - HOOK.wireR + HOOK.eyeR - HOOK.eyeWireR;    // 羊眼中心到挂点的距离（cm）
 const fmt = (v, d) => String(Number(v.toFixed(d)));
 const nearestHole = (v) => sim.HOLES.reduce((b, h) => (Math.abs(h - v) < Math.abs(b - v) ? h : b), sim.HOLES[0]);
 
@@ -2625,7 +2628,7 @@ export default {
     function hangPoint(s, side, sgn) {
       const th = s.dyn.theta;
       const x = sgn * s.ops[side].pos;
-      return { x: x * Math.cos(th) + EYE * Math.sin(th), y: sim.PIVOT_Y + x * Math.sin(th) - EYE * Math.cos(th) - 0.32 };
+      return { x: x * Math.cos(th) + EYE * Math.sin(th), y: sim.PIVOT_Y + x * Math.sin(th) - EYE * Math.cos(th) - HANG };
     }
 
     function sync(s) {
@@ -4371,6 +4374,7 @@ import * as THREE from 'three';
 import { mesh, tubeGeometry, cylGeometry, latheGeometry } from '../core/kit.js';
 import { M } from '../core/materials.js';
 import { makeCanvas, toTexture, drawText, FONT_NUM } from '../core/textures.js';
+import { HOOK } from './hook-weight.js';
 
 /** 刻度板贴图：0–range N，0 刻度在上 */
 function plateTexture({ range = 5, w = 0.9, h = 5.6, perN = 1, ppm = 90, bg = '#f3f0e6', fg = '#16181b' } = {}) {
@@ -4403,11 +4407,12 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
   const bodyBot = tubeBot - capH;             // 下盖底
   const zeroY = tubeTop - 0.3;                // 0 刻度位置
 
-  // 挂钩
+  // 挂钩：与钩码用同一套配合尺寸（HOOK），正好搁进尺身的羊眼
+  const { arcR, wireR } = HOOK;
   const pts = [];
-  for (let a = 215; a >= 0; a -= 15) pts.push([0, 0.3 * Math.sin((a * Math.PI) / 180), 0.3 * Math.cos((a * Math.PI) / 180)]);
-  pts.push([0, -0.55, 0.3], [0, -0.85, 0.12], [0, topY, 0]);
-  g.add(mesh(tubeGeometry(pts, 0.07, { segments: 64, radial: 10 }), M.steel(), { name: 'hook' }));
+  for (let a = 215; a >= 0; a -= 15) pts.push([0, arcR * Math.sin((a * Math.PI) / 180), arcR * Math.cos((a * Math.PI) / 180)]);
+  pts.push([0, -0.5, arcR], [0, -0.68, 0.13], [0, -0.74, 0.03], [0, -0.85, 0]);
+  g.add(mesh(tubeGeometry(pts, wireR, { segments: 72, radial: 10 }), M.steel(), { name: 'hook' }));
 
   // 上盖、下盖
   g.add(mesh(latheGeometry([[0.0001, topY], [0.7, topY], [0.95, topY - 0.15], [0.95, tubeTop + 0.05], [0.8, tubeTop], [0.0001, tubeTop]], 40), M.aluminum(), { name: 'cap-top' }));
