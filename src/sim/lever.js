@@ -41,6 +41,7 @@ export function createState() {
 
 /** 把 ops 夹回合法范围（每次操作后调用） */
 export function sanitize(s) {
+  if (!(Number.isFinite(s.params.g) && s.params.g > 0)) s.params.g = 10;   // 存档恢复可能写入非法类型：g 必须是有限正数
   const o = s.ops;
   for (const k of ['nutL', 'nutR']) o[k] = clamp(Math.round((+o[k] || 0) * 2) / 2, -NUT_RANGE, NUT_RANGE);
   for (const side of ['left', 'right']) {

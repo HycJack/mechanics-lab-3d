@@ -161,6 +161,14 @@ test('sanitize：越界夹回、吸附、非法值回默认', () => {
   assert.equal(bad.ops.left.pos, 5);
 });
 
+test('sanitize：非法的 g 退回默认 10', () => {
+  for (const bad of ['x', null, undefined, NaN, Infinity, -5, 0, {}]) {
+    const s = make({}, { g: bad });
+    assert.equal(s.params.g, 10);
+  }
+  assert.equal(make({}, { g: 9.8 }).params.g, 9.8);
+});
+
 test('reset：器材恢复原状，参数保留', () => {
   const s = settle(level({ left: { n: 3, pos: 15 }, right: { n: 2, pos: 10 } }), 1);
   Object.assign(s.params, { g: 9.8 });
@@ -177,4 +185,15 @@ test('数值保护：出现非有限值时保持上一状态', () => {
   assert.doesNotThrow(() => lever.step(s, H));
   assert.ok(Number.isNaN(s.dyn.theta));
   assert.equal(s.t, 0);
+});
+
+test('status：角速度大于静止阈值时报告摆动中', () => {
+  const s = make();
+  s.dyn.omega = 0.05;                 // 静止阈值是 1e-3 rad/s
+  assert.equal(lever.status(s), '摆动中');
+});
+
+test('readouts：key 顺序固定为 F1, l1, F2, l2, M1, M2, theta, status', () => {
+  const s = make();
+  assert.deepEqual(lever.readouts(s).map((r) => r.key), ['F1', 'l1', 'F2', 'l2', 'M1', 'M2', 'theta', 'status']);
 });
