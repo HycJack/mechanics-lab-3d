@@ -174,7 +174,7 @@ test('reset：器材恢复原状，参数保留', () => {
   Object.assign(s.params, { g: 9.8 });
   lever.reset(s);
   assert.deepEqual(s.ops, lever.createState().ops);
-  assert.deepEqual(s.dyn, { theta: 0, omega: 0, held: false });
+  assert.deepEqual(s.dyn, { theta: 0, omega: 0, held: false, still: 0 });
   assert.equal(s.t, 0);
   assert.equal(s.params.g, 9.8);
 });
@@ -196,4 +196,19 @@ test('status：角速度大于静止阈值时报告摆动中', () => {
 test('readouts：key 顺序固定为 F1, l1, F2, l2, M1, M2, theta, status', () => {
   const s = make();
   assert.deepEqual(lever.readouts(s).map((r) => r.key), ['F1', 'l1', 'F2', 'l2', 'M1', 'M2', 'theta', 'status']);
+});
+
+test('status：摆到最高点、角速度过零的那一瞬间仍报摆动中', () => {
+  const s = level({ left: { n: 1, pos: 10 }, right: { n: 1, pos: 15 } });   // 右端偏重：会摆过头再回来
+  let turningPoints = 0;
+  for (let i = 0; i < 8 / H; i++) {
+    const before = s.dyn.omega;
+    lever.step(s, H);
+    if (before !== 0 && Math.sign(s.dyn.omega) !== Math.sign(before) && Math.abs(s.dyn.omega) < 1e-3) {
+      turningPoints++;
+      assert.equal(lever.status(s), '摆动中');
+    }
+  }
+  assert.ok(turningPoints >= 1, `没有经过最高点（turningPoints = ${turningPoints}）`);
+  assert.equal(lever.status(s), '右端下沉');   // 最终停稳
 });

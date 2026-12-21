@@ -26,6 +26,7 @@ const TAU_F = 0.0005;                               // 支点库仑摩擦（N·m
 const C_VISC = 0.03;                                // 粘滞阻尼（N·m·s）
 const OMEGA_EPS = 1e-3;                             // 判定静止的角速度阈值（rad/s）
 const THETA_LEVEL = (0.5 * Math.PI) / 180;          // 判定水平的偏角阈值（rad）
+const STILL_TIME = 0.25;                             // 角速度持续低于阈值多久才算静止（s）：摆到最高点时角速度会瞬间过零
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const nearestHole = (v) => HOLES.reduce((b, h) => (Math.abs(h - v) < Math.abs(b - v) ? h : b), HOLES[0]);
@@ -34,7 +35,7 @@ export function createState() {
   return {
     params: { g: 10 },
     ops: { nutL: 0, nutR: 0, left: { n: 0, pos: 10 }, right: { n: 0, pos: 10 } },
-    dyn: { theta: 0, omega: 0, held: false },
+    dyn: { theta: 0, omega: 0, held: false, still: 0 },
     t: 0,
   };
 }
@@ -106,12 +107,13 @@ export function step(s, dt) {
   if (!Number.isFinite(th) || !Number.isFinite(w)) return;   // 数值保护：保持上一状态
   s.dyn.theta = th;
   s.dyn.omega = w;
+  s.dyn.still = Math.abs(w) < OMEGA_EPS ? s.dyn.still + dt : 0;   // 连续静止的时长
   s.t += dt;
 }
 
 export function status(s) {
-  const { theta, omega } = s.dyn;
-  if (Math.abs(omega) >= OMEGA_EPS) return '摆动中';
+  const { theta, omega, still } = s.dyn;
+  if (Math.abs(omega) >= OMEGA_EPS || still < STILL_TIME) return '摆动中';   // 摆到最高点、角速度过零的那一瞬间不算静止
   if (Math.abs(theta) < THETA_LEVEL) return '平衡';
   return theta > 0 ? '左端下沉' : '右端下沉';
 }
