@@ -2274,7 +2274,7 @@ export function buildLeverBeam({ holes = [5, 10, 15, 20, 25] } = {}) {
   g.add(mesh(roundedBoxGeometry(L, H, T, 0.07), M.wood(), { pos: [0, midY, 0], name: 'body' }));
 
   // 正反两面的刻度
-  const tex = rulerTexture({ length: L, height: H });
+  const tex = rulerTexture({ length: L, height: H, maxLabel: 25 });   // 挂孔只到 25 cm；30 的数字会贴在尺身两端被切一半
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62 });
   mat.userData.own = true;
   for (const s of [1, -1]) {
