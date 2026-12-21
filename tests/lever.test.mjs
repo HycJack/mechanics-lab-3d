@@ -282,3 +282,25 @@ test('测力计：带读数误差的记录仍在结论容差内', () => {
   assert.equal(lever.conclude(rows).ok, true, JSON.stringify(rows));
   assert.equal(rows[0].mode, 'scale');
 });
+
+test('测力计：杠杆倾斜时启用，拉环仍在挂钩正下方 14 cm（约 2 N）', () => {
+  const s = settle(make());                          // 默认状态：右端偏重，停稳后右倾约 8°
+  s.ops.scale = { on: true, pos: 15, hx: 0, hy: 0, init: false };
+  lever.sanitize(s);
+  const sf = lever.scaleForce(s);
+  assert.ok(Math.abs(sf.F - 2) < 1e-6, `F = ${sf.F}`);
+  const below = Math.hypot(s.ops.scale.hx - sf.px * 100, s.ops.scale.hy - (lever.PIVOT_Y + sf.py * 100));
+  assert.ok(Math.abs(below - 14) < 1e-6, `拉环到挂钩 ${below} cm`);
+  assert.ok(Math.abs(s.dyn.theta) > 0.1, `θ = ${s.dyn.theta}`);   // 确实是倾斜着启用的情形
+});
+
+test('测力计：启用之后 sanitize 不再挪动拉环', () => {
+  const s = settle(make());
+  s.ops.scale = { on: true, pos: 15, hx: 0, hy: 0, init: false };
+  lever.sanitize(s);
+  s.ops.scale.hx = 20;
+  s.ops.scale.hy = 5;
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.hx, 20);
+  assert.equal(s.ops.scale.hy, 5);
+});

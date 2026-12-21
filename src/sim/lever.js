@@ -66,9 +66,13 @@ export function sanitize(s) {
   sc.hy = clamp(+sc.hy || 0, 2, 30);
   if (sc.on) {
     o.right.n = 0;
-    if (!sc.init) {                                  // 刚启用：拉环放在挂钩正下方 14 cm（约 2 N）
-      sc.hx = sc.pos;
-      sc.hy = PIVOT_Y - D_HANG * 100 - 14;
+    if (!sc.init) {                                  // 刚启用：拉环放在当前挂钩点正下方 14 cm（约 2 N）
+      const th = s.dyn.theta;
+      const xs = sc.pos / 100;
+      const px = xs * Math.cos(th) + D_HANG * Math.sin(th);
+      const py = xs * Math.sin(th) - D_HANG * Math.cos(th);
+      sc.hx = px * 100;
+      sc.hy = PIVOT_Y + py * 100 - 14;
       sc.init = true;
     }
   } else {
@@ -187,7 +191,7 @@ export function readouts(s, noise = false) {
     { key: 'theta', label: '偏角', value: (s.dyn.theta * 180) / Math.PI, unit: '°', digits: 1 },
     { key: 'status', label: '状态', text: status(s) },
   ];
-  if (sf && sf.over) list.splice(7, 0, { key: 'over', label: '量程', text: '超过量程' });
+  if (sf && sf.over) list.splice(list.length - 1, 0, { key: 'over', label: '量程', text: '超过量程' });
   return list;
 }
 
