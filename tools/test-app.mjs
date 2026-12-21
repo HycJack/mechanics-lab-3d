@@ -55,6 +55,9 @@ try {
   await page.waitForFunction(() => !document.getElementById('lab').hidden);
   check('地址栏带 #exp=lever', (await lab(() => location.hash)) === '#exp=lever');
   check('标题', (await page.$eval('#lab-title', (e) => e.textContent)) === '探究杠杆的平衡条件');
+  // 刚进来杠杆还在摆：记录按钮必须是灰的（快进内核之前测）
+  await frames(3);
+  check('摆动中时记录按钮禁用', await page.$eval('#btn-record', (b) => b.disabled));
   // 杠杆自己摆停要几分钟：先在页面里把内核快进 10 s（仍是 1/240 s 定步长），再等两帧让模型同步
   await lab(() => {
     const r = window.__lab.app.runtime;
@@ -92,7 +95,7 @@ try {
   // 右侧面板：控件与读数
   check('面板有目的、步骤、调节、读数、结论五段', (await page.$$eval('#panel section', (els) => els.length)) === 5);
   const dockFit = await page.$eval('#panel', (p) => ({ ok: p.scrollHeight <= p.clientHeight + 1, scrollHeight: p.scrollHeight, clientHeight: p.clientHeight }));
-  check('右侧面板在 1440×900 下一屏放得下', dockFit.ok, `scrollHeight ${dockFit.scrollHeight} / clientHeight ${dockFit.clientHeight}`);
+  check('初始状态下面板一屏放得下（1440×900）', dockFit.ok, `scrollHeight ${dockFit.scrollHeight} / clientHeight ${dockFit.clientHeight}`);
   check('步骤清单 5 条', (await page.$$eval('#p-steps li', (els) => els.length)) === 5);
   await page.click('#p-steps li:nth-child(1) input');
   check('勾选步骤', (await lab(() => window.__lab.app.runtime.steps[0])) === true);
@@ -142,6 +145,12 @@ try {
   await page.screenshot({ path: path.join(root, 'shots/app-data.png') });
   await page.click('#data-close');
   check('结论：数据不足', (await page.click('#btn-conclude'), await page.$eval('#conclusion', (e) => e.textContent)).includes('不足 3 组'));
+  check('得出结论后结论文本完整可见', await page.$eval('#conclusion', (e) => {
+    const r = e.getBoundingClientRect();
+    const d = document.getElementById('panel').getBoundingClientRect();
+    return r.top >= d.top - 1 && r.bottom <= d.bottom + 1;
+  }));
+  check('顶栏状态标签', (await page.$eval('#lab-status', (e) => e.textContent)) === '平衡');
 
   // 帮助弹窗与 Esc
   await page.keyboard.press('h');

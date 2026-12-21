@@ -524,6 +524,10 @@ kbd {
 .topbar .title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .topbar .title h1 { margin: 0; font: 600 16px/1.3 var(--font-serif); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tag { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--amber); font-size: 11px; white-space: nowrap; }
+.status-chip { padding: 1px 10px; border-radius: 999px; border: 1px solid var(--line-strong); font: 600 12px/1.6 var(--font-num); white-space: nowrap; }
+.status-chip.ok { color: var(--green); border-color: rgba(88,201,139,.5); }
+.status-chip.wait { color: var(--cyan); }
+.status-chip.warn { color: var(--amber); border-color: rgba(240,166,58,.5); }
 .dock.right { top: 76px; right: 14px; bottom: 78px; width: var(--dock-w); overflow-y: auto; padding: 4px 16px 10px; }
 .dock section { padding: 8px 0; border-top: 1px solid var(--line); }
 .dock section:first-child { border-top: 0; }
@@ -550,7 +554,7 @@ kbd {
 .readouts dd.ok { color: var(--green); }
 .readouts dd.warn { color: var(--amber); }
 .readouts dd.wait { color: var(--cyan); }
-.conclusion { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); line-height: 1.6; }
+.conclusion { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); line-height: 1.6; }
 .conclusion.ok { border-color: rgba(88,201,139,.5); color: var(--text); background: rgba(88,201,139,.08); }
 .conclusion.fail { border-color: rgba(240,166,58,.5); color: var(--text); background: rgba(240,166,58,.08); }
 /* 结论按钮放在小节标题里：比通用 .btn 小一号，免得标题行把面板顶出一屏 */

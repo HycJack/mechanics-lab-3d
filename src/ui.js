@@ -248,7 +248,11 @@ export class UI {
     this._renderControls();
     $('#p-readouts').innerHTML = '<h2><span>实时读数</span><em>LIVE</em></h2><dl class="readouts" id="readouts"></dl>';
     $('#p-conclusion').innerHTML = '<h2><span>结论</span><button class="btn" id="btn-conclude" type="button">得出结论</button></h2><p class="conclusion" id="conclusion"></p>';
-    $('#btn-conclude').addEventListener('click', () => runtime.conclude());
+    // 得出结论后把结论文本滚进视野（立即滚动，测试才稳定）；renderConclusion() 本身不滚，它每次事件都会跑
+    $('#btn-conclude').addEventListener('click', () => {
+      runtime.conclude();
+      $('#conclusion').scrollIntoView({ block: 'end' });
+    });
     this.renderConclusion();
     this._updateReadouts();
   }
@@ -340,8 +344,9 @@ export class UI {
       for (const r of list) dl.append(el('dt', '', r.label), el('dd'));
     }
     // 内核出现非有限值：状态格改报「数值异常」，每次故障只提示一次（内核此时保持上一状态）
+    // 只看真正存在的字段：以后没有 theta / omega 的试验台不该一直报「数值异常」
     const dyn = this.runtime.state.dyn || {};
-    const fault = !Number.isFinite(dyn.theta) || !Number.isFinite(dyn.omega);
+    const fault = [dyn.theta, dyn.omega].some((v) => v !== undefined && !Number.isFinite(v));
     if (fault && !this.faultShown) this.toast('数值异常，已保持上一状态；点「重置」恢复。', 'warn');
     this.faultShown = fault;
     list.forEach((r, i) => {
@@ -355,6 +360,16 @@ export class UI {
       if (dd.textContent !== text) dd.textContent = text;
       dd.className = r.key === 'status' ? (r.text === '平衡' ? 'ok' : r.text === '摆动中' ? 'wait' : 'warn') : r.key === 'over' ? 'warn' : '';
     });
+
+    // 顶栏状态标签：面板被滚走时也能看见状态
+    const chip = $('#lab-status');
+    const st = list.find((r) => r.key === 'status');
+    if (chip && st) {
+      const chipText = fault ? '数值异常' : st.text;
+      if (chip.textContent !== chipText) chip.textContent = chipText;
+      chip.className = `status-chip ${fault ? 'warn' : st.text === '平衡' ? 'ok' : st.text === '摆动中' ? 'wait' : 'warn'}`;
+      chip.hidden = false;
+    }
 
     // 杠杆还在摆动时不让记录：这时记下的状态既不是平衡也不是不平衡
     const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';
