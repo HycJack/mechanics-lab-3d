@@ -9,7 +9,123 @@
 <body>
 <div id="app">
   <canvas id="stage" tabindex="0" aria-label="3D 实验台"></canvas>
-  <div class="loading" id="loading"><div class="loading-box"><div class="loading-title">3D 力学实验室</div><div class="loading-bar"><i></i></div><div class="loading-text">正在布置实验台…</div></div></div>
+  <div class="vignette"></div>
+
+  <!-- 首页 -->
+  <section id="home" class="home" hidden>
+    <header class="home-head">
+      <h1>3D 力学实验室</h1>
+      <p>在写实的 3D 试验台上做初高中力学实验：操作器材、读数、记录、作图、得出结论。</p>
+    </header>
+    <h2><span>初中</span><em>JUNIOR HIGH</em></h2>
+    <div class="cards" id="cards-junior"></div>
+    <h2><span>高中</span><em>SENIOR HIGH</em></h2>
+    <div class="cards" id="cards-senior"></div>
+    <footer class="home-foot">第一期开放：探究杠杆的平衡条件。其余实验敬请期待。</footer>
+  </section>
+
+  <!-- 试验台 -->
+  <div id="lab" hidden>
+    <header class="topbar panel" id="topbar">
+      <button class="btn ghost" id="btn-back" title="返回实验列表">‹ 返回</button>
+      <div class="title"><h1 id="lab-title"></h1><span class="tag" id="lab-grade"></span></div>
+      <div class="spacer"></div>
+      <button class="btn" id="btn-record" title="把当前读数记入数据表">记录</button>
+      <button class="btn ghost" id="btn-data" title="查看数据表与图线">数据<em class="badge" id="data-count" hidden>0</em></button>
+      <button class="btn ghost" id="btn-reset" title="把器材恢复原状（不清空数据）">重置</button>
+      <button class="btn round" id="btn-help" title="操作说明 (H)" aria-label="操作说明">?</button>
+    </header>
+
+    <aside class="dock right panel" id="panel" aria-label="实验面板">
+      <section id="p-goal"></section>
+      <section id="p-steps"></section>
+      <section id="p-controls"></section>
+      <section id="p-readouts"></section>
+      <section id="p-conclusion"></section>
+    </aside>
+
+    <nav class="dockbar panel" id="dockbar" aria-label="工具栏">
+      <div class="group">
+        <button class="btn" id="btn-run" title="开始 / 暂停 (空格)">暂停</button>
+      </div>
+      <div class="group seg" id="speed" role="radiogroup" aria-label="播放速度">
+        <button data-speed="1" class="on" title="正常速度">1×</button>
+        <button data-speed="0.25" title="慢放">0.25×</button>
+      </div>
+      <div class="group seg" id="views" role="radiogroup" aria-label="视角">
+        <button data-view="front" class="on">正视</button>
+        <button data-view="iso">斜视</button>
+        <button data-view="top">俯视</button>
+      </div>
+      <div class="group">
+        <button class="btn toggle on" id="btn-labels" title="显示 F、l 等标注 (L)">标注</button>
+        <button class="btn toggle on" id="btn-noise" title="读数带一个分度以内的误差；关闭得到理想读数">读数误差</button>
+      </div>
+    </nav>
+
+    <div class="labels" id="labels" aria-hidden="true"></div>
+    <div class="tip" id="tip" role="tooltip"></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <div class="modal" id="data" hidden>
+      <div class="modal-card data-card panel" role="dialog" aria-modal="true" aria-labelledby="data-title">
+        <button class="btn round close" id="data-close" aria-label="关闭">×</button>
+        <h2 id="data-title"><span>实验数据</span><em>DATA &amp; GRAPH</em></h2>
+        <p class="modal-hint" id="data-hint"></p>
+        <div class="data-actions">
+          <button class="btn" id="data-record">记录一次</button>
+          <button class="btn ghost" id="data-export">导出 CSV</button>
+          <button class="btn ghost danger-text" id="data-clear">清空数据</button>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="data-chart" class="data-chart" aria-label="数据图线"></canvas>
+          <div class="chart-empty" id="data-empty">还没有平衡的数据。先记录几组，再回来看图。</div>
+        </div>
+        <div class="table-wrap">
+          <table id="data-table" aria-label="实验数据表">
+            <thead id="data-thead"></thead>
+            <tbody id="data-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="help" hidden>
+      <div class="modal-card panel" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <button class="btn round close" id="help-close" aria-label="关闭">×</button>
+        <h2 id="help-title"><span>操作说明</span><em>HOW TO USE</em></h2>
+        <div class="help-grid">
+          <section>
+            <h3>做实验</h3>
+            <ul>
+              <li><b>直接操作器材</b>：鼠标移到器材上会出提示。拖动平衡螺母、钩码；单击挂孔增减钩码；按住尺面上下拖动是"轻推"。</li>
+              <li><b>右侧面板</b>：调节项与 3D 操作等价；读数实时刷新。</li>
+              <li><b>记录</b>：点顶栏「记录」把当前读数记入数据表；「数据」里看表格和图线，可导出 CSV。</li>
+              <li><b>得出结论</b>：数据够了以后点右侧的「得出结论」。</li>
+              <li><b>读数误差</b>：底栏开关。打开时读数带一个分度以内的误差，更接近真实测量。钩码的重和力臂是计算值，不受影响；用弹簧测力计时才看得出区别。</li>
+            </ul>
+          </section>
+          <section>
+            <h3>视角与快捷键</h3>
+            <ul class="keys">
+              <li>空白处按住左键拖动：旋转视角；右键拖动：平移；滚轮：缩放。</li>
+              <li><kbd>空格</kbd> 开始 / 暂停　<kbd>R</kbd> 重置器材</li>
+              <li><kbd>1</kbd> 正视　<kbd>2</kbd> 斜视　<kbd>3</kbd> 俯视</li>
+              <li><kbd>L</kbd> 标注　<kbd>H</kbd> 帮助　<kbd>Esc</kbd> 关闭弹窗</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="loading" id="loading">
+    <div class="loading-box">
+      <div class="loading-title">3D 力学实验室</div>
+      <div class="loading-bar"><i></i></div>
+      <div class="loading-text">正在布置实验台…</div>
+    </div>
+  </div>
 </div>
 <script>/*__INLINE_JS__*/</script>
 </body>
