@@ -61,6 +61,7 @@ body {
 /* ───────── 面板 ───────── */
 .panel {
   position: absolute;
+  z-index: 2; /* 面板压在 3D 浮标之上（浮标是 HTML 覆盖层，位置可能与面板重叠） */
   background:
     var(--screw),
     var(--screw),
@@ -246,6 +247,7 @@ body {
 .labels {
   position: absolute;
   inset: 0;
+  z-index: 1;
   overflow: hidden;
   pointer-events: none;
 }
