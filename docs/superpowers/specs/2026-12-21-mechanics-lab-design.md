@@ -169,9 +169,9 @@ export function createState()     // → { params, ops, dyn, t }
 export function sanitize(s)       // 把 ops 夹回合法范围（每次操作后调用）
 export function step(s, dt)       // 推进 dt（调用方保证 dt ≤ 1/240 s）
 export function reset(s)          // ops、dyn 回到初始；params 保留
-export function readouts(s)       // → [{ key, label, value, unit, digits, precision? }]
-export function capture(s)        // → 一行记录
-export function conclude(rows)    // → { ok, text }
+export function readouts(s, noise = false)   // → [{ key, label, value, unit, digits }]，已按量具模型取整
+export function capture(s, noise = false)    // → 一行记录
+export function conclude(rows)               // → { ok, text }
 ```
 
 ### 4.3 state 三段
@@ -204,11 +204,12 @@ ctx.hotspot({
   kind: 'click' | 'drag',
   label: '钩码',                  // 悬停提示
   plane: 'view' | 'xy' | 'xz',   // 仅 drag；默认 'view'
-  onClick(state) {},
+  onClick(state, ev) {},
   onDrag(state, { point, delta, first }) {},
 });
 ```
 
+- `ev`：`{ shiftKey, button }`，用来区分左键、右键、Shift+单击。
 - `point`：指针射线与拖拽平面的交点（世界坐标，cm）。拖拽平面：`view` = 过抓取点、法线为相机方向；`xy` = 过抓取点、法线 +Z；`xz` = 过抓取点、法线 +Y。
 - `delta`：相对抓取点的世界位移。
 - `first`：本次拖拽的第一次调用，用来记录起始值。
@@ -217,10 +218,10 @@ ctx.hotspot({
 
 ### 4.6 量具模型
 
-- 读数带 `precision`（分度值）时，显示值 = `round(value / precision) × precision`。
-- "读数误差"开关打开时，再叠加确定性噪声：`n = hash(round(value / precision)) ∈ [−0.5, 0.5]`，显示值 = `round((value + n × precision) / precision) × precision`。同一取整值噪声相同，所以读数稳定不抖动。
+- 读数的分度值由各实验的内核自己掌握：内核调用 `core/instruments.js` 的 `quantize(value, precision, noise)` 完成取整与误差，`readouts(s, noise)` 返回的就是显示值。
+- `quantize`：`q = round(value / precision)`；`noise` 为 true 时 `n = hash(q) − 0.5 ∈ [−0.5, 0.5)`，结果 = `round(value / precision + n) × precision`。同一取整值噪声相同，所以读数稳定不抖动。
 - 记录行里的数值就是显示值（含误差）；结论判断基于记录行。
-- 不带 `precision` 的读数是计算值（如钩码重），不取整、不加误差。
+- 计算值（如钩码重）不取整、不加误差。
 
 ### 4.7 器材库
 
@@ -238,7 +239,7 @@ ctx.hotspot({
 ### 5.1 器材
 
 - **杠杆尺**：60 cm 木质刻度尺，正面印厘米刻度（数字从中央向两端增大）；支点两侧 5、10、…、25 cm 处各 5 个挂孔；两端各一个黄铜平衡螺母。
-- **支架**：铸铁底座 + 立柱 + 钢刀口，支点高 25 cm。
+- **支架**：铸铁底座 + 立柱 + U 形叉，中心钢轴穿过杠杆尺中央（支点在尺身中心，与中性平衡的模型一致），支点高 25 cm。
 - **钩码**：50 g/个（g 取 10 N/kg 时每个 0.5 N），带挂钩，可串联。每侧一组（0–4 个），挂在该侧的一个孔上。
 - **弹簧测力计**（进阶）：量程 0–5 N，分度 0.1 N，挂在杠杆下方**向下拉**。
 
@@ -246,7 +247,7 @@ ctx.hotspot({
 
 | 部位 | 操作 | 效果 |
 | --- | --- | --- |
-| 平衡螺母 | 左右拖动（吸附 0.5 cm） | 改变 `ops.nutL` / `ops.nutR` |
+| 平衡螺母 | 左右拖动（吸附 0.5 cm，行程 ±2 cm） | 改变 `ops.nutL` / `ops.nutR` |
 | 挂孔 | 单击 | 该侧钩码 +1（最多 4 个）；右键或 Shift+单击 −1 |
 | 钩码 | 沿尺身拖动（只能在同侧） | 换孔（吸附到最近孔）；拖到本侧两端以外或支点附近（\|x\| < 3 cm）取下 |
 | 杠杆尺面（挂孔以外） | 上下拖动 | 轻推：偏角 = 抓取时的偏角 +（指针相对支点的方位角 − 抓取点相对支点的方位角），夹到 ±15°；拖动期间 ω = 0，松手后恢复动力学 |
@@ -267,15 +268,15 @@ ctx.hotspot({
 | --- | --- |
 | 杠杆质量 / 长度 | 0.20 kg / 0.60 m |
 | 杠杆转动惯量 | 0.006 kg·m² |
-| 右端附加质量（初始不平衡） | 0.004 kg，作用在 x = +0.30 m |
-| 平衡螺母 | 0.03 kg × 2，位置 x = ∓0.30 m + nut，nut ∈ [−3, 3] cm |
+| 右端附加质量（初始不平衡） | 0.002 kg，作用在 x = +0.30 m |
+| 平衡螺母 | 0.03 kg × 2，位置 x = ∓0.325 m + nut，nut ∈ [−2, 2] cm（向右为正） |
 | 钩码 | 0.05 kg × n，n ∈ 0..4，位置 x = ±pos，pos ∈ {5, 10, 15, 20, 25} cm |
 | 支点库仑摩擦 τ_f | 0.003 N·m |
 | 粘滞阻尼 c | 0.01 N·m·s；测力计启用时另加 0.06（手部阻尼） |
 | 限位 θ_max | 15° |
 | 测力计 | k = 100 N/m（1 N/cm），原长 L₀ = 0.12 m，量程 5 N |
 
-调平条件：nutL + nutR = −4 cm（例如一个螺母左移 2 cm）。
+调平条件：nutL + nutR = −2 cm（例如一个螺母左移 2 cm）。
 
 力矩：
 
@@ -296,7 +297,7 @@ I = I_杠杆 + Σ mᵢxᵢ²
 
 支点是中性平衡（不在质心之上）：力矩差小于摩擦时杠杆不动，大于摩擦就加速沉到限位。所以平衡的杠杆被轻推后停在原处，不平衡的会一头沉到底。
 
-`sanitize`：螺母夹到 [−3, 3] 并吸附 0.5；钩码个数取整到 0..4；位置吸附到 {5, 10, 15, 20, 25}；测力计启用时右侧钩码清零；拉环位置夹到 hx ∈ [0, 40]、hy ∈ [2, 30] cm。
+`sanitize`：螺母夹到 [−2, 2] 并吸附 0.5；钩码个数取整到 0..4；位置吸附到 {5, 10, 15, 20, 25}；测力计启用时右侧钩码清零；拉环位置夹到 hx ∈ [0, 40]、hy ∈ [2, 30] cm。
 
 ### 5.4 读数
 
@@ -374,7 +375,7 @@ F₁l₁ – F₂l₂ 散点（只画平衡的组）+ 过原点拟合 `y = kx`�
 1. **内核单测**（`node --test tests/`，不需要浏览器）
    - 平衡条件：2 个钩码 × 10 cm 与 1 个 × 20 cm 平衡；1 个 × 10 cm 与 1 个 × 15 cm 不平衡并沉到限位。
    - 摩擦带：力矩差小于 0.003 N·m 时杠杆不动。
-   - 螺母配平：初始状态右端下沉；nutL + nutR = −4 cm 后平衡。
+   - 螺母配平：初始状态右端下沉；nutL + nutR = −2 cm 后平衡。
    - 测力计：竖直拉时 l₂ = pos；斜拉时 l₂ 等于支点到作用线的垂直距离；平衡时 F₁l₁ = F₂l₂ 在容差内。
    - 量具：分度取整、确定性噪声、记录值等于显示值。
    - 结论：不足 3 组、F 或 l 未变化、偏差过大、通过——四个分支。
