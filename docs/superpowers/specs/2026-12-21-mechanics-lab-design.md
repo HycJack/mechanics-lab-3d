@@ -133,7 +133,7 @@ export default {
   goal: '找出杠杆平衡时动力、动力臂、阻力、阻力臂之间的关系。',
   apparatus: ['杠杆尺', '钩码', '弹簧测力计'],
   steps: [/* 见 5.8 */],
-  camera: { pos: [0, 38, 80], target: [0, 20, 0] },   // 默认视角
+  camera: { pos: [0, 31, 128], target: [0, 16, 0] },   // 默认视角
 
   sim,
 

@@ -483,7 +483,7 @@ git commit -m "chore: 项目骨架（复用电路实验室的舞台/材质/零�
 - Consumes: `src/core/format.js` 的 `fmtNum(v, digits)`。
 - Produces:
   - `instruments.js`：`hash01(n) → [0, 1)`；`quantize(value, precision, noise = false) → number`。
-  - `sim/lever.js`：`HOLES`（`[5,10,15,20,25]`，cm）、`MAX_WEIGHTS`（4）、`PIVOT_Y`（25，cm）、`THETA_MAX`（弧度）、`NUT_RANGE`（2，cm）；`createState()`、`sanitize(s)`、`step(s, dt)`、`reset(s)`、`status(s) → '平衡'|'左端下沉'|'右端下沉'|'摆动中'`、`readouts(s, noise = false) → [{ key, label, value, unit, digits } | { key, label, text }]`、`capture(s, noise = false) → { F1, l1, F2, l2, M1, M2, status, mode }`、`conclude(rows) → { ok, text }`。
+  - `sim/lever.js`：`HOLES`（`[5,10,15,20,25]`，cm）、`MAX_WEIGHTS`（4）、`PIVOT_Y`（28，cm）、`THETA_MAX`（弧度）、`NUT_RANGE`（2，cm）；`createState()`、`sanitize(s)`、`step(s, dt)`、`reset(s)`、`status(s) → '平衡'|'左端下沉'|'右端下沉'|'摆动中'`、`readouts(s, noise = false) → [{ key, label, value, unit, digits } | { key, label, text }]`、`capture(s, noise = false) → { F1, l1, F2, l2, M1, M2, status, mode }`、`conclude(rows) → { ok, text }`。
   - `state` 形状：`{ params: { g }, ops: { nutL, nutR, left: { n, pos }, right: { n, pos } }, dyn: { theta, omega, held }, t }`。
   - `readouts` 的 `key` 顺序固定：`F1, l1, F2, l2, M1, M2, theta, status`。
 
