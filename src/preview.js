@@ -69,10 +69,12 @@ resize();
 for (let t = 0; t < num('t', 0); t += 1 / 240) runtime.sim.step(runtime.state, 1 / 240);
 view.sync(runtime.state, 0);
 
-const clock = new THREE.Clock();
+let last = performance.now();
 let frames = 0;
 function loop() {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
   runtime.step(dt);
   view.sync(runtime.state, dt);
   pointer.update();

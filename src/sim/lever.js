@@ -6,7 +6,7 @@ import { fmtNum } from '../core/format.js';
 
 export const HOLES = [5, 10, 15, 20, 25];          // 挂孔到支点的距离（cm）
 export const MAX_WEIGHTS = 4;                       // 每侧最多钩码数
-export const PIVOT_Y = 25;                          // 支点高度（cm）
+export const PIVOT_Y = 28;                          // 支点高度（cm）
 export const THETA_MAX = (15 * Math.PI) / 180;      // 限位（rad）
 export const NUT_RANGE = 2;                         // 平衡螺母行程（cm）
 
