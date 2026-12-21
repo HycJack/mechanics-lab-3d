@@ -35,6 +35,7 @@ async function buildPreviews() {
     process.exit(2);
   }
   const tpl = fs.readFileSync(path.join(root, 'src/preview.html'), 'utf8');
+  fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
   for (const f of files) {
     const id = path.basename(f, '.js');
     const r = await build({
