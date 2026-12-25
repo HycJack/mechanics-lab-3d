@@ -148,6 +148,6 @@ export function buildBoard({ length = 80, width = 12, thick = 1.2, surface = 'wo
     g.userData.surface = key;
     g.userData.top = thick + (key === 'wood' ? 0 : PADS[key].thick);
   };
-  g.userData.setSurface(surface);
+  g.userData.setSurface(['wood', 'cotton', 'towel'].includes(surface) ? surface : 'wood');   // 非法取值按木板处理（否则 top 是 undefined）
   return g;
 }

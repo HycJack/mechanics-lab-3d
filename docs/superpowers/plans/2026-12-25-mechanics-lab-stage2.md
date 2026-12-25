@@ -180,7 +180,7 @@
   { path: 'ops.motor.on', label: '匀速拖动', kind: 'toggle' },
   { path: 'ops.motor.speed', label: '速度', kind: 'choice', options: [2, 4, 8], labels: ['慢', '中', '快'], unit: 'cm/s', disabledWhen: { path: 'ops.motor.on', is: false } },
   ```
-- `build(ctx)`：木板沿世界 X 摆放（左端 x = −40 cm，板面朝上）；木块放在 `dyn.x·100 − 40`；钩码叠在木块顶面（复用 `hook-weight.js`，间距 `WEIGHT.pitch`）；弹簧测力计（复用 `spring-scale.js`）的挂钩挂在木块挂钩上、筒身指向拉环（+x），`setExtension(dyn.F)`；拉环处一个看不见的圆片（r = 1.4 cm）作拖拽热点。
+- `build(ctx)`：木板沿世界 X 摆放（左端 x = −40 cm，板面朝上）；**木块的原点在 `dyn.x·100 − 40 − block.userData.hookLocal.x`**（`dyn.x` 是木块挂钩的位置，不是木块中心；`hookLocal.x` = 4.81 cm，读实时值）；钩码**侧躺**在木块顶面（复用 `hook-weight.js`，钩子朝 −x，`rotation.z = +π/2`）：每只的模型原点放在木块局部 x = −1.72（钩码沿轴向占 [−0.27, 3.71]，这样它的中点落在木块中央）、y = `topY + WEIGHT.r`；平放时每层两只（z = ±1.05），侧放时每层一只（z = 0，第二层再高 2·WEIGHT.r）；竖着叠放会把上面一只压进木块里，不要那样做；弹簧测力计（复用 `spring-scale.js`）的挂钩挂在木块挂钩上、筒身指向拉环（+x），`setExtension(dyn.F)`；拉环处一个看不见的圆片（r = 1.4 cm）作拖拽热点。
 - 热点（规格 4.2）：木块拖动（`plane: 'xz'`，调用 `sim.place(s, x0 + delta.x / 100)`，抓取相对）；木块单击（平放 ↔ 侧放）；木块右键 / Shift+单击（放回起点）；钩码单击（0→1→…→4→0 循环）、右键 / Shift+单击（减一）；拉环拖动（`plane: 'xz'`，写 `ops.hand`）；铺垫单击（切换接触面）。
 - `sync(state)`：木块位置与朝向、钩码数量与叠放、测力计位置 / 朝向 / 伸长、拉环位置；`labels(state)`：F 浮标贴在测力计旁、N 浮标贴在木块上方、速度浮标；`setAnnotations(on)`。
 - `recordGate(state)`：状态不是 `匀速` 时返回原因（`摆动中` 之类用状态文本），否则 `null`。

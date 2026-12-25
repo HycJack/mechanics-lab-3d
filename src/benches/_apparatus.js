@@ -64,10 +64,11 @@ export default {
     group.add(block);
 
     // 两个钩码侧躺在木块顶面（钩子朝 −x）：钩码底端有羊眼，竖着叠放会把上面那只压进木块里
+    const LYING_MID = 1.72;                              // 侧躺时轴线中点在模型原点前方 1.72 cm（钩顶 +0.27、羊眼底 −3.71 的中点）
     const weights = [-1.05, 1.05].map((z, i) => {
       const w = buildHookWeight();
       w.rotation.set(0, i ? -0.04 : 0.04, Math.PI / 2);
-      w.position.set(-1.72, block.userData.topY + 0.8, z);
+      w.position.set(-LYING_MID, block.userData.topY + WEIGHT.r, z);
       block.add(w);
       return w;
     });

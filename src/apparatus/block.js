@@ -1,6 +1,6 @@
 // 木块：8 × 5 × 3 cm 松木块，+x 端面中央拧着一个钢丝挂钩。
 // 原点在着地面的中心（底面 y = 0）。平放：8（x）× 3（y）× 5（z）cm；侧放：绕 X 轴翻 90°，8 × 5 × 3。
-// 挂钩的圆弧在竖直面（XY）内，开口朝向木块；测力计水平拉时，测力计的钩子（在水平面内）正好勾住圆弧的顶端。
+// 挂钩的圆弧在竖直面（XY）内，开口朝向木块；测力计水平拉时，测力计的钩子（在水平面内）正好勾住圆弧朝 +x 的最外侧，两只钩子的钢丝在那里相切。
 // userData：setFace('flat' | 'side')、hookLocal（挂钩挂点 = 测力计原点该放的位置，Vector3，切换放法时就地更新）、
 //           topY（顶面高度）、face（当前放法）。
 import * as THREE from 'three';
@@ -13,10 +13,10 @@ const LEN = 8;           // 沿 X（cm）
 const WID = 5;           // 平放时沿 Z
 const THICK = 3;         // 平放时沿 Y
 const COLOR = 0xead3a2;  // 松木：比木板（榉木）浅
-const HOOK_R = 0.3;      // 挂钩圆弧半径（cm）：内径容得下测力计钩子的外径 0.27
+const HOOK_R = 0.3;      // 挂钩圆弧半径（cm）；0.27 是测力计钩子圆弧的外半径，木块挂钩的内径容得下它
 const SHANK = 0.45;      // 螺杆露出端面的长度
 const TIP = 170;         // 圆弧收尾的角度（从 +x 方向起算，逆时针）
-/** 挂钩挂点到端面的距离：两只钩子的钢丝在圆弧顶相切（测力计钩子的圆弧半径 − 钢丝半径 − 木块挂钩的钢丝半径） */
+/** 挂钩挂点到端面的距离：两只钩子的钢丝在木块圆弧的 +x 最外侧相切（测力计钩子的圆弧半径 − 钢丝半径 − 木块挂钩的钢丝半径） */
 const HOOK_X = LEN / 2 + SHANK + HOOK_R + HOOK.arcR - 2 * HOOK.wireR;
 const rad = (deg) => (deg * Math.PI) / 180;
 
@@ -79,6 +79,6 @@ export function buildBlock({ face = 'flat' } = {}) {
     g.userData.topY = height;
     g.userData.hookLocal.set(HOOK_X, height / 2, 0);
   };
-  g.userData.setFace(face);
+  g.userData.setFace(face === 'side' ? 'side' : 'flat');   // 非法取值按平放处理（否则木块悬在原点、topY 是 undefined）
   return g;
 }
