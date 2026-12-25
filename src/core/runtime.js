@@ -166,6 +166,7 @@ export class BenchRuntime {
     const last = this.lastRemoved;
     if (!last) return false;
     this.lastRemoved = null;
+    if (this.rows.length >= MAX_ROWS) this.rows.shift();   // 已经满了：像 record 一样挤掉最旧的一行
     this.rows.splice(Math.max(0, Math.min(last.index, this.rows.length)), 0, last.row);
     this.conclusion = null;               // 行集合又变了：与 record / removeRow 同样处理
     if (this.concluded) this.stale = true;
@@ -250,6 +251,8 @@ export class BenchRuntime {
     if (typeof d.noise === 'boolean') this.noise = d.noise;
     this.concluded = false;          // 存档里没有结论：恢复出来的数据算"还没得出过结论"
     this.stale = false;
+    this.conclusion = null;          // 行集合换了：旧结论与旧的可撤销行都不再成立
+    this.lastRemoved = null;
   }
 
   persistSoon() {

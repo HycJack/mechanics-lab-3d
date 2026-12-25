@@ -42,7 +42,7 @@ export function createState() {
       nutL: 0, nutR: 0,
       left: { n: 0, pos: 10 },
       right: { n: 0, pos: 10 },
-      scale: { on: false, pos: 15, hx: 15, hy: PIVOT_Y - D_HANG * 100 - 14, init: false, pos0: 15 },
+      scale: { on: false, pos: 15, hx: 15, hy: PIVOT_Y - D_HANG * 100 - 14, init: false },   // pos0（拉环对应的挂孔）不设默认值：旧存档没有它时 sanitize 不挪拉环
     },
     dyn: { theta: 0, omega: 0, held: false, still: 0, fault: false },
     t: 0,
@@ -100,8 +100,9 @@ export function sanitize(s) {
       }
     }
   } else {
-    sc.init = false;
-    sc.pos0 = sc.pos;
+    sc.init = false;                                    // 关掉再打开：拉环重新放到挂钩正下方
+    // pos0 只在测力计开着时才有意义（"拉环对应哪个挂孔"），关着时不动它：
+    // 旧存档没有 pos0，之后在开着时恢复也不会被当成挪拉环的依据
   }
   sc.hx = clamp(sc.hx, 0, 40);
   sc.hy = clamp(sc.hy, 2, 30);

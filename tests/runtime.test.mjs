@@ -111,8 +111,7 @@ test('撤销删除：行回到原位（行数变少时回到末尾）；record �
 
   const third = rt.rows[2];
   rt.removeRow(2);                                      // 记住第 3 行
-  rt.restore({ rows: [rt.rows[0]] });                   // 行数变少（存档恢复）
-  assert.equal(rt.rows.length, 1);
+  rt.rows.length = 1;                                   // 行数变少（恢复存档会作废可撤销行，见后面的测试；这里直接截短）
   assert.equal(rt.restoreRow(), true);
   assert.equal(rt.rows.length, 2);
   assert.equal(rt.rows[1], third);                      // 放回末尾
@@ -380,4 +379,26 @@ test('暂停期间改器材：dirtyWhilePaused 置位，恢复运行后清除', 
   rt.setRunning(false);
   rt.reset();                                  // 暂停中重置也算
   assert.equal(rt.dirtyWhilePaused, true);
+});
+
+test('旧存档恢复：ops.scale 没有 pos0 时拉环留在原处', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.restore({ ops: { scale: { on: true, init: true, pos: 25, hx: 25, hy: 9.34 } } });   // 旧版本写下的存档：没有 pos0
+  rt.sim.sanitize(rt.state);
+  assert.equal(rt.state.ops.scale.hx, 25);
+  assert.equal(rt.state.ops.scale.hy, 9.34);
+});
+
+test('恢复存档会作废已有的结论与可撤销行', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.setControl('ops.nutL', -1.5);
+  rt.setControl('ops.nutR', -1.5);
+  settle(rt);
+  rt.record();
+  rt.removeRow(0);
+  rt.conclude();
+  rt.restore({ rows: [{ F1: 1, l1: 10, M1: 10, status: '平衡' }] });
+  assert.equal(rt.conclusion, null);
+  assert.equal(rt.lastRemoved, null);
+  assert.equal(rt.restoreRow(), false);
 });

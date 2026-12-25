@@ -437,10 +437,14 @@ test('测力计拉环规则 1：旧存档没有 pos0 时不挪拉环；之后换
   lever.sanitize(s);
   assert.ok(Math.abs(s.ops.scale.hx - 20) < 1e-9);
   assert.equal(s.ops.scale.hy, lever.PIVOT_Y - 4.66 - 14);
-  s.ops.scale.on = false;                                          // 测力计关着时 pos0 跟着 pos
+  s.ops.scale.on = false;                                          // 测力计关着时不动 pos0
   s.ops.scale.pos = 5;
   lever.sanitize(s);
+  assert.equal(s.ops.scale.pos0, 20);
+  s.ops.scale.on = true;                                           // 再打开：拉环重新放到新挂孔的正下方
+  lever.sanitize(s);
   assert.equal(s.ops.scale.pos0, 5);
+  assert.ok(Math.abs(s.ops.scale.hx - 5) < 1e-9);
 });
 
 test('测力计：超量程时 F₂ 读作「> 5.0 N」，数值仍是 5；松弛时 l₂ 仍是「—」', () => {
@@ -471,4 +475,15 @@ test('结论：空杠杆与不平衡的组分开计数', () => {
   assert.match(onlyEmpty.text, /另有 3 组空杠杆，未计入。$/);      // 三行都是「平衡」，不能说成不平衡
   assert.ok(!onlyEmpty.text.includes('不平衡'));
   assert.equal(lever.conclude(real).text.includes('另有'), false); // 没有被排除的行就不加尾巴
+});
+
+test('测力计：真实路径的旧存档（默认状态没有 pos0，pos 是别的孔）读数不跳', () => {
+  const s = lever.createState();                                     // 默认状态不带 pos0——旧存档合并进来就是这个形状
+  Object.assign(s.ops.scale, { on: true, init: true, pos: 25, hx: 25, hy: lever.PIVOT_Y - 4.66 - 14 });
+  const before = lever.scaleForce(s).F;
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.hx, 25);
+  assert.equal(s.ops.scale.hy, lever.PIVOT_Y - 4.66 - 14);
+  assert.equal(s.ops.scale.pos0, 25);                                // 第一次 sanitize 之后才记下
+  assert.ok(Math.abs(lever.scaleForce(s).F - before) < 1e-9);
 });

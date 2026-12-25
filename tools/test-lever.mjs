@@ -200,13 +200,16 @@ try {
     return { visible: sc.visible, F: runtime.sim.scaleForce(runtime.state).F, ring: [ring.x, ring.y], ringError: Math.hypot(ring.x - hand.hx, ring.y - hand.hy), action: shown('action-line'), arm: shown('arm-line'), corner: shown('right-angle-1') && shown('right-angle-2') };
   });
   const hand0 = (await snap()).scale;
-  const off = await screenOf('ring', [0.8, 0.6, 0]);
+  const off = await screenOf('ring', [0.8, 0.6, 0]);            // 圆片上偏离圆心 1 cm 的点
+  const to = await screenOf('ring', [-1.2, 0.6, 0]);            // 从这个点向左拖 2 cm
   await page.mouse.move(off.x, off.y);
   await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
   const m = await model();
   await page.mouse.up();
-  const jump = Math.hypot(m.ring[0] - hand0.hx, m.ring[1] - hand0.hy);
-  check('测力计模型：可见，拉环在手上，作用线、力臂与直角标记都画出；偏离圆心按下时拉环不跳', m.visible && m.F > 0 && m.ringError < 0.05 && m.action && m.arm && m.corner && jump < 0.05, `F = ${m.F}, ringError = ${m.ringError}, jump = ${jump}, action = ${m.action}, arm = ${m.arm}, corner = ${m.corner}`);
+  const hand1 = (await snap()).scale;
+  const moved = Math.hypot(hand1.hx - hand0.hx, hand1.hy - hand0.hy);   // 手实际移动的距离：应当正好是拖动的 2 cm
+  check('测力计模型：可见，拉环在手上，作用线、力臂与直角标记都画出；偏离圆心按下再拖 2 cm，拉环只移动 2 cm', m.visible && m.F > 0 && m.ringError < 0.05 && m.action && m.arm && m.corner && Math.abs(moved - 2) < 0.15, `F = ${m.F}, ringError = ${m.ringError}, moved = ${moved}, action = ${m.action}, arm = ${m.arm}, corner = ${m.corner}`);
   await drag(await screenOf('ring', [0, 0, 0]), await screenOf('world:[25,15,0]'));
   await waitStill();
   s = await snap();
