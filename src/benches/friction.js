@@ -53,7 +53,7 @@ export default {
   },
   charts: [
     // 只画当前接触面、匀速的记录：三种接触面的点混在一张 F–N 图上会得出"同一压力下三个摩擦力"的错觉
-    { title: 'F – N', x: 'N', y: 'F', fit: 'origin', xLabel: 'N / N', yLabel: 'F / N', filter: (r, s) => r.status === '匀速' && r.surface === s.ops.surface },
+    { title: 'F – N', x: 'N', y: 'F', fit: 'origin', xLabel: 'N / N', yLabel: 'F / N', note: '只画当前接触面、匀速的组', filter: (r, s) => r.status === '匀速' && r.surface === s.ops.surface },
   ],
   conclude: (rows) => sim.conclude(rows),
 

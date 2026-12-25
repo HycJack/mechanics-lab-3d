@@ -552,7 +552,7 @@ export class UI {
     const fit = chart && chart.fit !== 'none' ? linearFit(pts, { origin: chart.fit === 'origin' }) : null;
     const noFit = chart && chart.fit !== 'none' && pts.length >= 2 && !fit;   // 至少两个点却拟合不出来：横坐标全相同
     $('#data-empty').hidden = !chart || pts.length > 0;
-    $('#data-hint').textContent = chart ? `${chart.title}：只画平衡的组，共 ${pts.length} 组。${noFit ? '横坐标都相同，画不出拟合线。' : ''}` : '这个实验没有图线。';
+    $('#data-hint').textContent = chart ? `${chart.title}：${chart.note ?? '只画平衡的组'}，共 ${pts.length} 组。${noFit ? '横坐标都相同，画不出拟合线。' : ''}` : '这个实验没有图线。';
     $('#data-export').disabled = !runtime.rows.length;
     $('#data-clear').disabled = !runtime.rows.length;
     if (chart) {

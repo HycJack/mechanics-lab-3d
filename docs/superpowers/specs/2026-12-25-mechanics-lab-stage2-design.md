@@ -62,6 +62,7 @@ tools/test-friction.mjs  test-incline.mjs  test-buoyancy.mjs
 | --- | --- | --- |
 | `recordGate(state) → string \| null` | bench 模块 | 现在不能记录的原因；`null` 表示可以记录。面板把它写在"记录"按钮旁 |
 | `charts[].filter(row, state)` | bench 模块 | 第二个参数是当前 state |
+| `charts[].note` | bench 模块 | 数据弹窗里"这张图画哪些行"的那句话；不写时沿用第一期的"只画平衡的组" |
 | `restore(state)` | bench 模块 | 存档恢复后整理位置相关的 `ops`（例如把拉环放回木块旁）。钩子不包 `try/catch`，不能抛错 |
 
 ### 3.1 匀速拖动 `src/core/pull.js`
