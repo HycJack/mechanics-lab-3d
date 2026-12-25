@@ -597,7 +597,8 @@ kbd {
 .readouts dd.ok { color: var(--green); }
 .readouts dd.warn { color: var(--amber); }
 .readouts dd.wait { color: var(--cyan); }
-.conclusion { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); line-height: 1.6; }
+/* 结论可能是多行（内核用 \n 连起来）：按换行显示，不挤成一段 */
+.conclusion { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); line-height: 1.6; white-space: pre-line; }
 .conclusion.ok { border-color: rgba(88,201,139,.5); color: var(--text); background: rgba(88,201,139,.08); }
 .conclusion.fail { border-color: rgba(240,166,58,.5); color: var(--text); background: rgba(240,166,58,.08); }
 /* 结论按钮放在小节标题里：比通用 .btn 小一号，免得标题行把面板顶出一屏 */

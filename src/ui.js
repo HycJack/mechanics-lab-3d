@@ -416,6 +416,9 @@ export class UI {
 
   _updateReadouts() {
     if (!this.runtime) return;
+    // 内核可能在 step 里改了 ops 而没有发事件（例如木块到终点时电机自动关）：面板控件在这次 10 Hz 刷新里跟上。
+    // 正在操作的控件不受影响：下拉框与滑杆在获得焦点时不回写，开关、步进器、分段按钮只是把状态写回去
+    this.syncControls();
     const dl = $('#readouts');
     if (!dl) return;
     const list = this.runtime.readouts();
