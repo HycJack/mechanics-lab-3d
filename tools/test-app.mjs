@@ -15,10 +15,12 @@ execFileSync(process.execPath, [path.join(root, 'build.mjs')], { stdio: 'inherit
 const url = pathToFileURL(path.join(root, 'dist/index.html')).href;
 fs.mkdirSync(path.join(root, 'shots'), { recursive: true });
 
+// Linux（GitHub runner 的容器）没有可用的沙箱，/dev/shm 也小
+const LINUX_ARGS = process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : [];
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--allow-file-access-from-files', '--hide-scrollbars', '--mute-audio', '--window-size=1440,900'],
+  args: [...LINUX_ARGS, '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--allow-file-access-from-files', '--hide-scrollbars', '--mute-audio', '--window-size=1440,900'],
 });
 const errors = [];
 let failed = false;

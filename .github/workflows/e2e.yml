@@ -1,0 +1,50 @@
+name: E2E
+
+# 浏览器测试用无头 Chrome 的软件渲染跑 WebGL，2 核的 runner 上要几十分钟：
+# 只在 main 更新和手动触发时跑；每个套件各自构建需要的页面，顺序执行（一次只开一个浏览器）。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  browser:
+    name: 浏览器端到端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 找到 Chrome
+        run: |
+          CHROME=""
+          for c in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$c" >/dev/null 2>&1; then CHROME="$(command -v "$c")"; break; fi
+          done
+          if [ -z "$CHROME" ]; then echo "Chrome not found on this runner"; exit 1; fi
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+
+      - name: 热点交互探针
+        run: node tools/test-probe.mjs
+
+      - name: 杠杆试验台交互测试
+        run: node tools/test-lever.mjs
+
+      - name: 完整应用端到端测试
+        run: node tools/test-app.mjs
+
+      - name: 失败时上传截图
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: ignore
