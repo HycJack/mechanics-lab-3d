@@ -1,4 +1,4 @@
-// 匀速拖动（src/core/pull.js）的单测：低通、电机、终点。
+// 匀速拖动（src/core/pull.js）的单测：低通，以及"调用方每步推进目标"时的匀速跟随。
 // 期望值按规格 3.1 的公式独立算出，不调用被测代码来生成。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,59 +39,18 @@ test('低通：与目标的差按 e^(−t/τ) 衰减，单调靠近，最终收�
   close(p.v, 0, 1e-9);
 });
 
-test('电机：目标先按 motor·dt 前进，再低通', () => {
-  const motor = 0.04;                                // 4 cm/s
-  const p = createPull(0.2);                         // 手已经停在目标上
-  stepPull(p, 0.2, H, { motor });
-  close(p.x, 0.2 + motor * H * K);                   // 目标变成 0.2 + motor·dt，手只走这一步低通
-  close(p.v, motor * K);
-  assert.ok(p.x < 0.2 + motor * H, '低通：手追不上推进后的目标');
-
-  const q = createPull(0.1);                         // 手落后 10 cm：位移按"推进后的目标 − 手"的比例变大
-  stepPull(q, 0.2, H, { motor });
-  close(q.x, 0.1 + (0.1 + motor * H) * K);
-});
-
-test('电机：目标推进不超过 xMax；手到 xMax 停住、速度归零', () => {
-  const motor = 0.04;
-  const xMax = 0.2;
-  const p = createPull(0);
-  stepPull(p, xMax - (motor * H) / 2, H, { motor, xMax });   // 目标 + motor·dt 越过 xMax → 夹在 xMax
-  close(p.x, xMax * K);
-  close(p.v, (xMax * K) / H);
-
-  const q = createPull(0.19);                        // 手离 xMax 只差 1 cm，电机继续推
-  let top = 0;
-  for (let i = 0; i < 240 * 2; i++) {                // 2 s
-    stepPull(q, xMax, H, { motor, xMax });
-    top = Math.max(top, q.x);
-  }
-  assert.ok(top <= xMax, '途中不越过 xMax');
-  assert.equal(q.x, xMax);                           // 停在 xMax
-  assert.equal(q.v, 0);                              // 速度归零
-  stepPull(q, xMax, H, { motor, xMax });             // 电机还开着：原地不动
-  assert.equal(q.x, xMax);
-  assert.equal(q.v, 0);
-
-  stepPull(q, xMax - 0.05, H);                       // 关掉电机、目标拉回：手能离开 xMax（到站不是卡死）
-  assert.ok(q.x < xMax);
-  assert.ok(q.v < 0);
-});
-
-test('motor = 0：目标不动，xMax 不起作用', () => {
-  const p = createPull(0.1);                         // 手已经在目标上
+test('手已经在目标上：不动，速度 0', () => {
+  const p = createPull(0.1);
   stepPull(p, 0.1, H);
   assert.equal(p.x, 0.1);
   assert.equal(p.v, 0);
+});
 
-  const q = createPull(0.1);                         // 显式 motor = 0，xMax 就在手的位置
-  stepPull(q, 0.1, H, { motor: 0, xMax: 0.1 });
-  assert.equal(q.x, 0.1);
-  assert.equal(q.v, 0);
-
-  const r = createPull(0.1);                         // 目标越过 xMax 也照跟：xMax 只限制电机的推进
-  stepPull(r, 0.4, H, { xMax: 0.2 });
-  close(r.x, 0.1 + 0.3 * K);
+test('目标拉回：手能往回走（低通不设下限）', () => {
+  const p = createPull(0.3);
+  stepPull(p, 0.25, H);
+  assert.ok(p.x < 0.3);
+  assert.ok(p.v < 0);
 });
 
 test('匀速：调用方每步把目标推进 motor·dt 时，手以 motor 匀速跟随，滞后约 motor·τ', () => {

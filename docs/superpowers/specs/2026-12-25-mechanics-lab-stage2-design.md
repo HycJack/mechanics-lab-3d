@@ -68,11 +68,11 @@ tools/test-friction.mjs  test-incline.mjs  test-buoyancy.mjs
 
 ```js
 export function createPull(x, v = 0)     // → { x, v }   x：手的位置（m），v：手的速度（m/s）
-export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
+export function stepPull(p, target, dt)
 ```
 
-- 目标位置 `target` 由 3D 拖拽或面板写入；手按一阶低通跟随，时间常数 τ = 0.12 s：`x += (target − x)·(1 − exp(−dt/τ))`，`v = (x − x_prev)/dt`。
-- `motor ≠ 0` 时 `target` 先按 `motor·dt` 前进（不超过 `xMax`），再低通；手到 `xMax` 后 `v` 归零。
+- 目标位置 `target` 就是内核里的 `ops.hand`；手按一阶低通跟随，时间常数 τ = 0.12 s：`x += (target − x)·(1 − exp(−dt/τ))`，`v = (x − x_prev)/dt`。
+- 匀速电机由内核自己推进目标：电机开着时每步 `ops.hand += speed·dt`（夹在 [100·x + 12, 100·x + 17] cm 内），再把 `ops.hand` 作为目标传进来。手以电机速度匀速跟随，滞后约 速度·τ。
 - 固定步长下调用（dt = 1/240 s），不引用 Three.js。
 
 ### 3.2 共用常量 `src/sim/solids.js`
@@ -346,7 +346,7 @@ export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
 ## 10. 验证
 
 - **单测**（Node）：
-  - `pull`：低通、电机、终点。
+  - `pull`：低通；调用方每步推进目标时手匀速跟随。
   - `friction`：匀速时 `|F − μk·N| ≤ 0.01 N`；静摩擦阈值；手与木块的距离夹在 [0.12, 0.17]；三组压力下 F 不减且极差 ≥ 0.2 N；三种接触面有序；面积无关；结论三条；g = 9.8 下同样成立。
   - `incline`：匀速时 `|F − (G sinθ + μk G cosθ)| ≤ 0.01 N`；η 随 h 增大；η 与 G 无关；结论三条。
   - `buoyancy`：`F浮 = ρgV`；`F′ = G − F浮`；溢出量等于排开体积；状态机每一条原因；倒液后能记录；换液体、换 g、倒空量筒后旧测量作废；结论。

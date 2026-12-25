@@ -61,8 +61,8 @@
   export const PULL_TAU = 0.12;                         // 手的位置低通时间常数（s）
   export const PULL_SPEEDS = [2, 4, 8];                  // 匀速电机档位（cm/s）
   export function createPull(x, v = 0)                   // → { x, v }，x：手的位置（m），v：手的速度（m/s）
-  export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
-  // motor ≠ 0 时 target 先按 motor·dt 前进（不超过 xMax）再低通；p.x += (target − p.x)·(1 − exp(−dt/τ))；p.v = Δx/dt
+  export function stepPull(p, target, dt)
+  // p.x += (target − p.x)·(1 − exp(−dt/τ))；p.v = Δx/dt。匀速电机由内核负责：每步把目标（ops.hand）推进 速度·dt 再传进来
   ```
 - `src/sim/solids.js`：
   ```js
@@ -127,9 +127,9 @@
   ```
 - `step(s, dt)` 的骨架：
   ```js
-  const target = o.motor.on ? Math.min(d.pull.x + (o.motor.speed / 100) * dt, X_MAX + HAND_MAX) : o.hand / 100;
-  stepPull(d.pull, target, dt);
-  if (o.motor.on) o.hand = d.pull.x * 100;                 // 关掉电机时手留在原处
+  ```js
+  if (o.motor.on) o.hand = Math.min(o.hand + o.motor.speed * dt, (X_MAX + HAND_MAX) * 100);   // 电机：目标（cm）匀速前进
+  stepPull(d.pull, o.hand / 100, dt);                     // 手按低通跟随目标（不要从手的位置再推进：那样手只会以 3% 的速度爬）
   const dist = d.pull.x - d.x;
   const F = clamp(SCALE.K * (dist - SCALE.L0) + SCALE.C * (d.pull.v - d.v), 0, SCALE.FMax);
   const m = BLOCK.mass + WEIGHT_MASS * o.n, N = m * s.params.g, mu = SURFACES[o.surface].mu, fs = MU_STATIC_RATIO * mu * N;
@@ -153,7 +153,6 @@
 - [ ] 先写测试（规格 §10 的 friction 一行 + 下面这些），确认 RED，再写实现。
 - [ ] 测试要点：
   - 电机打开 4 s 后木块匀速，`|F − μk·N| ≤ 0.01 N`，状态 `匀速`；到终点后电机自动关。
-  - 静止时 `F ≤ μs·N` 不动；`F` 刚超过阈值开始滑。
   - 手动把手放到 `x + 13 cm`：`F = K·(0.13 − 0.12)`；手夹在 [x + 12, x + 17] 之外时被夹回。
   - `place` 把木块推回 0.10，手跟到 22 cm。
   - 结论：g = 10 与 9.8 各跑一遍；3 个不同 N、三种接触面、两种面积各造一组行，三条结论都成立；缺一组时对应那条不成立；噪声开与关都跑。
