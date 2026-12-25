@@ -77,33 +77,37 @@ function plainWeave({ size = 128, n = 8, seed = 3 } = {}) {
   return toTexture(c, { repeat: [1, 1], aniso: 8 });
 }
 
-/** 毛巾的毛圈：一排排错开的小圆圈（沿 u、v 两个方向都能平铺） */
+/** 毛巾的毛圈：两层错开的小圆圈（沿 u、v 两个方向都能平铺；n 必须是偶数，奇偶排的错位才能接上） */
 function terryTexture({ size = 128, n = 6, seed = 5 } = {}) {
   const [c, g] = makeCanvas(size, size);
   const r = rng(seed);
   const w = size / n;
-  g.fillStyle = '#a2a2a2';
+  g.fillStyle = '#b4b4b4';
   g.fillRect(0, 0, size, size);
-  const cells = [];
-  for (let j = 0; j < n; j++) {
-    cells.push([]);
-    for (let i = 0; i < n; i++) cells[j].push({ dx: (r() - 0.5) * 0.16, dy: (r() - 0.5) * 0.16, rad: w * (0.36 + r() * 0.08), v: 214 + Math.floor(r() * 40) });
-  }
-  // 多画一圈（i = −1、n 与 j = n）：用同一组参数，跨出画布的半个毛圈才能和另一侧接上
-  for (let j = 0; j <= n; j++) {
-    for (let i = -1; i <= n; i++) {
-      const cell = cells[j % n][(i + n) % n];
-      const cx = (i + (j % 2) * 0.5 + 0.25 + cell.dx) * w;
-      const cy = (j + 0.5 + cell.dy) * w;
-      const gr = g.createRadialGradient(cx - cell.rad * 0.3, cy - cell.rad * 0.3, cell.rad * 0.1, cx, cy, cell.rad);
-      gr.addColorStop(0, gray(cell.v));
-      gr.addColorStop(1, gray(cell.v - 62));
-      g.fillStyle = gr;
-      g.beginPath();
-      g.arc(cx, cy, cell.rad, 0, Math.PI * 2);
-      g.fill();
+  // [下层, 上层]：下层又大又暗，垫在空隙里；上层又小又亮，盖在上面
+  for (const [ox, oy, k, lo, hi] of [[0.25, 0.5, 0.5, 176, 206], [0.75, 0, 0.4, 222, 252]]) {
+    const cells = [];
+    for (let j = 0; j < n; j++) {
+      cells.push([]);
+      for (let i = 0; i < n; i++) cells[j].push({ dx: (r() - 0.5) * 0.2, dy: (r() - 0.5) * 0.2, rad: w * k * (0.88 + r() * 0.22), v: lo + r() * (hi - lo) });
+    }
+    // 多画一圈（i = −1、n 与 j = n）：用同一组参数，跨出画布的半个毛圈才能和另一侧接上
+    for (let j = 0; j <= n; j++) {
+      for (let i = -1; i <= n; i++) {
+        const cell = cells[j % n][(i + n) % n];
+        const cx = (i + (j % 2 ? 1 - ox : ox) + cell.dx) * w;
+        const cy = (j + oy + cell.dy) * w;
+        const gr = g.createRadialGradient(cx - cell.rad * 0.3, cy - cell.rad * 0.3, cell.rad * 0.1, cx, cy, cell.rad);
+        gr.addColorStop(0, gray(cell.v));
+        gr.addColorStop(1, gray(cell.v - 46));
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(cx, cy, cell.rad, 0, Math.PI * 2);
+        g.fill();
+      }
     }
   }
+  addNoise(g, size, size, 8, seed + 1);
   return toTexture(c, { repeat: [1, 1], aniso: 8 });
 }
 

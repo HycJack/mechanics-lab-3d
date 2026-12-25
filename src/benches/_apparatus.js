@@ -28,7 +28,7 @@ export default {
   goal: '',
   apparatus: [],
   steps: [],
-  camera: { pos: [0, 48, 134], target: [0, 8, 4] },
+  camera: { pos: [0, 46, 140], target: [0, 5, 12] },
   sim,
   controls: [],
   table: { columns: [], capture: () => ({}) },
@@ -60,7 +60,7 @@ export default {
     }
     const main = boards.wood;
     const block = buildBlock();
-    block.position.set(BOARD_X + 30, main.userData.top, BOARD_Z.wood);
+    block.position.set(BOARD_X + 40, main.userData.top, BOARD_Z.wood);
     group.add(block);
 
     // 两个钩码侧躺在木块顶面（钩子朝 −x）：钩码底端有羊眼，竖着叠放会把上面那只压进木块里
