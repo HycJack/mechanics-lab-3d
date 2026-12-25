@@ -62,7 +62,7 @@ tools/test-friction.mjs  test-incline.mjs  test-buoyancy.mjs
 | --- | --- | --- |
 | `recordGate(state) → string \| null` | bench 模块 | 现在不能记录的原因；`null` 表示可以记录。面板把它写在"记录"按钮旁 |
 | `charts[].filter(row, state)` | bench 模块 | 第二个参数是当前 state |
-| `restore(state)` | bench 模块 | 存档恢复后整理位置相关的 `ops`（例如把拉环放回木块旁） |
+| `restore(state)` | bench 模块 | 存档恢复后整理位置相关的 `ops`（例如把拉环放回木块旁）。钩子不包 `try/catch`，不能抛错 |
 
 ### 3.1 匀速拖动 `src/core/pull.js`
 
@@ -72,7 +72,7 @@ export function stepPull(p, target, dt)
 ```
 
 - 目标位置 `target` 就是内核里的 `ops.hand`；手按一阶低通跟随，时间常数 τ = 0.12 s：`x += (target − x)·(1 − exp(−dt/τ))`，`v = (x − x_prev)/dt`。
-- 匀速电机由内核自己推进目标：电机开着时每步 `ops.hand += speed·dt`（夹在 [100·x + 12, 100·x + 17] cm 内），再把 `ops.hand` 作为目标传进来。手以电机速度匀速跟随，滞后约 速度·τ。
+- 匀速电机由内核自己推进目标：电机开着时每步 `ops.hand += speed·dt`（不超过 100·(X_MAX + HAND_MAX) cm；与木块的相对范围 [100·x + 12, 100·x + 17] 由 `sanitize` 保证），再把 `ops.hand` 作为目标传进来。手以电机速度匀速跟随，滞后约 速度·τ。木块到终点时电机停，并把目标退回手的位置（否则手还会向超前几毫米的旧目标靠拢，读数虚高）。
 - 固定步长下调用（dt = 1/240 s），不引用 Three.js。
 
 ### 3.2 共用常量 `src/sim/solids.js`
@@ -121,7 +121,7 @@ export function stepPull(p, target, dt)
 
 - `params`：`g` ∈ {10, 9.8}。
 - `ops`：`n`（0–4）、`face`（'flat' \| 'side'）、`surface`（'wood' \| 'cotton' \| 'towel'）、`hand`（手的目标位置，cm）、`motor`（{ on, speed }，speed ∈ {2, 4, 8} cm/s）。按第一期的约定，`ops` 里的长度用厘米；`dyn` 用 SI。
-- `dyn`：`x`（木块挂钩的位置，m）、`v`、`a`、`hx`（手的实际位置）、`hv`、`still`、`fault`。
+- `dyn`：`x`（木块挂钩的位置，m）、`v`、`a`、`F`（上一步算出的测力计拉力）、`pull`（手的低通状态 `{ x, v }`）、`still`、`fault`。
 - 范围：`x` ∈ [0.10, 0.70] m，起点 0.10。**手与木块的距离** `d = hx − x` 始终夹在 [0.12, 0.17] m：手不能比测力计原长更靠近木块（拉环不会穿过木块），也不能拉过 5 N（不会超量程）。初始手在 22 cm。
 - 测力计：`F = clamp(K·(d − L₀) + C·(hv − v), 0, 5)`。内阻尼只作用于手和木块的相对速度，匀速时为零。
 - 运动方程（水平方向）：`m = 0.100 + 0.050·n`，`N = m·g`；静止时静摩擦 `f = F`（`F ≤ μs·N`），否则开始滑动；滑动时 `m·a = F − μk·N`；停下（`v ≤ 0` 且 `F ≤ μs·N`）回到静止；`x` 到 0.70 停住。
@@ -195,7 +195,7 @@ export function stepPull(p, target, dt)
 ### 5.3 物理模型
 
 - `params`：`g`。`ops`：`h`（斜面高度，10–30 cm）、`n`、`surface`（'wood' \| 'cotton'）、`hand`（cm）、`motor`。
-- `dyn`：`x`（木块挂钩沿斜面的位置，m）、`v`、`a`、`hx`、`hv`、`still`、`fault`。
+- `dyn`：`x`（木块挂钩沿斜面的位置，m）、`v`、`a`、`F`、`pull`（手的低通状态 `{ x, v }`）、`still`、`fault`。
 - 范围：斜面长 L = 1.00 m；`sinθ = h / L`，`cosθ = √(1 − sin²θ)`；`x` ∈ [0.05, 0.83] m，起点 0.05；手与木块的距离夹在 [0.12, 0.17] m（手最远到 100 cm，正好在板面顶端）。
 - 沿斜面（向上为正）：`G = m·g`；测力计 `F = clamp(K·(hx − x − L₀) + C·(hv − v), 0, 5)`；静止时 `|F − G·sinθ| ≤ μs·G·cosθ` 保持静止；滑动时 `m·a = F − G·sinθ − μk·G·cosθ·sign(v)`；到 0.83 停住。h ≤ 30 cm 时 `tanθ ≤ 0.314 < μs(木板) = 0.375`，木块不会自己下滑。
 - `sanitize`：`h` 夹回 [10, 30] 并取 0.5 cm 的整数倍；`ops.hand`（cm）夹进 [100·x + 12, 100·x + 17]（x 为当前 `dyn.x`，m）。`place(s, x)`：`x` 以米给出，夹回 [0.05, 0.83]，`v = 0`，再把手夹回同一范围。`restore(state)`：`ops.hand = 17`，`ops.motor.on = false`。
@@ -335,7 +335,7 @@ export function stepPull(p, target, dt)
 
 ## 8. 存档
 
-每个实验一个键 `mech-lab:v1:<id>`，存 `params`、`ops`、`rows`、`steps`、`noise`。`dyn` 不存；恢复后 `sanitize` 把 `ops` 夹回合法范围，再调用 `bench.restore?.(state)` 整理位置（见各实验）。浮力实验恢复后从"物块在空气中、小桶和量筒是空的"开始。
+每个实验一个键 `mech-lab:v1:<id>`，存 `params`、`ops`、`rows`、`steps`、`noise`。`dyn` 不存。恢复时先合并存档，再调用 `bench.restore?.(state)` 整理位置（它写进去的值本身必须合法；它看到的 `ops` 还没有被夹过），最后由运行时的 `sanitize` 把 `ops` 夹回合法范围。浮力实验恢复后从"物块在空气中、小桶和量筒是空的"开始。
 
 ## 9. 错误处理
 

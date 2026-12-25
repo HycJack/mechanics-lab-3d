@@ -442,6 +442,10 @@ test('存档恢复：末尾调用 bench.restore?.(state)；没有这个钩子的
   assert.equal(seen[0].hx, 30);
   assert.equal(rt.getControl('ops.scale.hx'), 25);      // ……钩子再整理位置
 
+  rt.restore('这不是对象');                             // 存档不是对象：直接返回，不调用钩子
+  rt.restore(null);
+  assert.equal(seen.length, 1);
+
   writeSave('restore-hook-test', { ops: { left: { n: 3 }, scale: { hx: 30, hy: 20 } } });
   const rt2 = new BenchRuntime(hookBench);              // 构造时从存档恢复：走同一个钩子
   assert.equal(seen.length, 2);

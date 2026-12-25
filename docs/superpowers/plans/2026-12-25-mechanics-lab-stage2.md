@@ -36,7 +36,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/core/pull.js` | 匀速拖动：手的位置低通与匀速电机（新增） |
+| `src/core/pull.js` | 匀速拖动：手的位置低通（电机由内核推进目标）（新增） |
 | `src/sim/solids.js` | 木块、钩码、接触面、测力计的共用常量（新增） |
 | `src/sim/friction.js` `incline.js` `buoyancy.js` | 三个物理内核（新增） |
 | `src/apparatus/block.js` `board.js` `incline.js` `retort-stand.js` `overflow-can.js` `bucket.js` `cylinder.js` | 新器材（新增） |
@@ -75,10 +75,10 @@
   ```
 - `runtime.chartPoints(chart)`：`chart.filter` 存在时调用 `chart.filter(row, this.state)`（原来只传 `row`）。
 - `runtime.restore(d)`：末尾调用 `this.bench.restore?.(this.state)`（可选钩子；杠杆没有，不受影响）。
-- `ui._updateReadouts()`：在现有原因判断之后加一条——`const gate = this.bench.recordGate?.(this.runtime.state)`；`reason = fault ? '数值异常' : paused ? '已暂停，器材有改动' : (typeof gate === 'string' && gate) || (over ? '超过量程' : swinging ? '摆动中' : '')`。
+- `ui._updateReadouts()`：在现有原因判断之后加一条——`const gate = fault || paused ? '' : this.bench.recordGate?.(this.runtime.state)`（前两个原因成立时不必再问）；`reason = fault ? '数值异常' : paused ? '已暂停，器材有改动' : (typeof gate === 'string' && gate) || (over ? '超过量程' : swinging ? '摆动中' : '')`。
 
 **Steps:**
-- [ ] 先写 `tests/pull.test.mjs`（低通收敛到目标；电机使目标按 `motor·dt` 前进；到 `xMax` 停住、速度归零；`motor = 0` 时目标不动），再写 `src/core/pull.js`、`src/sim/solids.js`。
+- [ ] 先写 `tests/pull.test.mjs`（低通一步的位移与速度；单调靠近、收敛后速度归零；目标拉回时手能往回走；调用方每步把目标推进 速度·dt 时手匀速跟随、滞后约 速度·τ），再写 `src/core/pull.js`、`src/sim/solids.js`。
 - [ ] `runtime.js`：两处改动；`tests/runtime.test.mjs` 加两条：filter 收到 state；restore 后调用了 `bench.restore`（用一个带 `restore` 钩子的 bench 桩）。
 - [ ] `ui.js`：记录门控加 `recordGate`。
 - [ ] 跑 `npm test`（原有 68 项 + 新增全过）、`npm run build`。
@@ -127,7 +127,6 @@
   ```
 - `step(s, dt)` 的骨架：
   ```js
-  ```js
   if (o.motor.on) o.hand = Math.min(o.hand + o.motor.speed * dt, (X_MAX + HAND_MAX) * 100);   // 电机：目标（cm）匀速前进
   stepPull(d.pull, o.hand / 100, dt);                     // 手按低通跟随目标（不要从手的位置再推进：那样手只会以 3% 的速度爬）
   const dist = d.pull.x - d.x;
@@ -137,7 +136,7 @@
   if (Math.abs(v) < V_EPS) { if (F > fs) { a = (F - mu * N) / m; v += a * dt; } }      // 静止：静摩擦
   else { a = (F - mu * N) / m; v += a * dt; if (v <= 0 && F <= fs) { v = 0; a = 0; } }  // 滑动：动摩擦
   let x = d.x + v * dt;
-  if (x >= X_MAX) { x = X_MAX; v = 0; a = 0; o.motor.on = false; }                       // 到终点：电机停
+  if (x >= X_MAX) { x = X_MAX; v = 0; a = 0; o.motor.on = false; o.hand = d.pull.x * 100; }   // 到终点：电机停，目标退回手的位置（否则手还会向超前几毫米的旧目标靠拢，读数虚高）
   if (!Number.isFinite(v) || !Number.isFinite(x)) { d.fault = true; return; }
   d.x = x; d.v = v; d.a = a; d.F = F;
   d.still = v >= V_MIN && Math.abs(a) <= A_TOL ? d.still + dt : 0;
@@ -152,7 +151,8 @@
 **Steps:**
 - [ ] 先写测试（规格 §10 的 friction 一行 + 下面这些），确认 RED，再写实现。
 - [ ] 测试要点：
-  - 电机打开 4 s 后木块匀速，`|F − μk·N| ≤ 0.01 N`，状态 `匀速`；到终点后电机自动关。
+  - 电机打开 4 s 后木块匀速，`|F − μk·N| ≤ 0.01 N`，状态 `匀速`；到终点后电机自动关、读数不再爬升。
+  - 静止时 `F ≤ μs·N` 不动；`F` 刚超过阈值开始滑。
   - 手动把手放到 `x + 13 cm`：`F = K·(0.13 − 0.12)`；手夹在 [x + 12, x + 17] 之外时被夹回。
   - `place` 把木块推回 0.10，手跟到 22 cm。
   - 结论：g = 10 与 9.8 各跑一遍；3 个不同 N、三种接触面、两种面积各造一组行，三条结论都成立；缺一组时对应那条不成立；噪声开与关都跑。

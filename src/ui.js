@@ -458,7 +458,7 @@ export class UI {
     const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';   // 摆动中记下的状态既不是平衡也不是不平衡
     const over = list.some((r) => r.key === 'over');                          // 超过量程：读数封顶在 5 N，不是真实的拉力
     const paused = !this.runtime.running && this.runtime.dirtyWhilePaused;   // 暂停时改过器材：杠杆没在走，状态可能"看着平衡"
-    const gate = this.bench.recordGate?.(this.runtime.state);                // 试验台自己给的"现在不能记录的原因"（第一期没有这个字段）
+    const gate = fault || paused ? '' : this.bench.recordGate?.(this.runtime.state);   // 试验台自己给的"现在不能记录的原因"（第一期没有这个字段；数值异常 / 暂停时不必再问）
     const reason = fault ? '数值异常' : paused ? '已暂停，器材有改动' : (typeof gate === 'string' && gate) || (over ? '超过量程' : swinging ? '摆动中' : '');
     const rec = $('#btn-record');
     const rec2 = $('#data-record');
