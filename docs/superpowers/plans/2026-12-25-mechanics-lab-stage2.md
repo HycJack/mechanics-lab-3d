@@ -66,12 +66,12 @@
   ```
 - `src/sim/solids.js`：
   ```js
-  export const BLOCK = { mass: 0.100, len: 0.08, wid: 0.05, thick: 0.03 };        // kg、m；木块 8 × 5 × 3 cm
-  export const AREA = { flat: 0.0040, side: 0.0024 };                             // m²
-  export const WEIGHT_MASS = 0.050;                                               // kg
-  export const SURFACES = { wood: { label: '木板', mu: 0.30 }, cotton: { label: '棉布', mu: 0.45 }, towel: { label: '毛巾', mu: 0.60 } };
+  export const BLOCK = Object.freeze({ mass: 0.100, len: 0.08, wid: 0.05, thick: 0.03 });        // kg、m；木块 8 × 5 × 3 cm
+  export const AREA = Object.freeze({ flat: 0.0040, side: 0.0024 });                             // m²
+  export const WEIGHT_MASS = 0.050;                                                               // kg
+  export const SURFACES = Object.freeze({ wood: Object.freeze({ label: '木板', mu: 0.30 }), cotton: Object.freeze({ label: '棉布', mu: 0.45 }), towel: Object.freeze({ label: '毛巾', mu: 0.60 }) });
   export const MU_STATIC_RATIO = 1.25;
-  export const SCALE = { K: 100, L0: 0.12, FMax: 5, C: 2.5 };                    // N/m、m、N、N·s/m
+  export const SCALE = Object.freeze({ K: 100, L0: 0.12, FMax: 5, C: 2.5 });                    // N/m、m、N、N·s/m
   ```
 - `runtime.chartPoints(chart)`：`chart.filter` 存在时调用 `chart.filter(row, this.state)`（原来只传 `row`）。
 - `runtime.restore(d)`：末尾调用 `this.bench.restore?.(this.state)`（可选钩子；杠杆没有，不受影响）。
@@ -233,7 +233,7 @@
 **Interfaces:**
 - 导出与 friction 相同的函数集，常量 `L = 1.00`、`X_MIN = 0.05`、`X_MAX = 0.83`、`X0 = 0.05`、`H_MIN = 10`、`H_MAX = 30`、`H_STEP = 0.5`。
 - 状态：`ops: { h: 20, n: 0, surface: 'wood', hand: 17, motor: { on: false, speed: 4 } }`，`dyn` 同 friction。
-- `step`：与 friction 相同的手 / 测力计部分；沿斜面的合力 `net = F − G·sinθ`；静止判据 `|net| ≤ μs·G·cosθ`；滑动时 `a = (net − μk·G·cosθ·sign(v)) / m`；`x` 到 0.83 停住、电机关。
+- `step`：与 friction 相同的手 / 测力计部分；沿斜面的合力 `net = F − G·sinθ`；静止判据 `|net| ≤ μs·G·cosθ`；滑动时 `a = (net − μk·G·cosθ·sign(v)) / m`；`x` 到 0.83 停住、电机关（同样把目标退回手的位置 `o.hand = d.pull.x * 100`）。
 - `readouts`：规格 5.4。`s`、`hGain`、`F` 是显示值；`Wu = G·hGain / 100`、`Wt = F·s / 100`（J）、`eta = Wu / Wt · 100`（%）由显示值算出。
 - `capture` 的行带隐藏字段 `surface`、`k = hGain / s`。
 - `conclude`：规格 5.6（容差按误差传播）。
