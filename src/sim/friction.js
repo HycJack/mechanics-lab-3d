@@ -20,13 +20,14 @@ const STILL_TIME = 0.4;           // 匀速要持续多久（s）
 const HAND_LIMIT = (X_MAX + HAND_MAX) * 100;     // 电机目标的上限（cm）
 const DEFAULT_SPEED = PULL_SPEEDS[1];            // 4 cm/s
 const F_STEP = 0.1;               // 测力计分度（N）
+const V_STEP = 0.1;               // 速度读数的分度（cm/s）
 const TIE_BAND = 0.03;            // 离"两格正中间"多近算压线（格）
 const TOL = 0.1;                  // 结论容差：一格
 const SPAN = 0.2;                 // 极差至少两格
 const EPS = 1e-9;                 // 显示值是 0.1 的倍数，浮点下 0.6 − 0.4 = 0.1999…，比较时留一点余量
 const FLAT = Math.round(AREA.flat * 1e4);        // 平放的接触面积 40 cm²
 const SIDE = Math.round(AREA.side * 1e4);        // 侧放 24 cm²
-const ROUGH = Object.values(SURFACES).map((s) => s.label);   // 按粗糙程度从低到高：木板、棉布、毛巾
+const ROUGH = ['wood', 'cotton', 'towel'].map((k) => SURFACES[k].label);   // 接触面按粗糙程度从低到高：木板、棉布、毛巾（顺序写死，不靠 SURFACES 的键序）
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const nearestSpeed = (v) => PULL_SPEEDS.reduce((b, s) => (Math.abs(s - v) < Math.abs(b - v) ? s : b), PULL_SPEEDS[0]);
@@ -72,9 +73,10 @@ export function reset(s) {
 /** 把木块放到 x（m，夹回 [0.10, 0.70]）；拉环跟着退到 12 cm 处（测力计松弛，读数归零） */
 export function place(s, x) {
   const d = s.dyn;
-  const nx = Number.isFinite(x) ? clamp(x, X_MIN, X_MAX) : X0;   // 非法位置：回起点
-  const hand = nx + HAND_MIN;
-  d.x = nx; d.v = 0; d.a = 0; d.F = 0; d.still = 0;
+  const nx = +x;                                           // 数字字符串照收（与 sanitize 一致）
+  const at = Number.isFinite(nx) ? clamp(nx, X_MIN, X_MAX) : X0;   // 非法位置：回起点
+  const hand = at + HAND_MIN;
+  d.x = at; d.v = 0; d.a = 0; d.F = 0; d.still = 0;
   d.pull.x = hand; d.pull.v = 0;
   s.ops.hand = hand * 100;
   return s;
@@ -102,9 +104,12 @@ export function step(s, dt) {
     if (v <= 0 && F <= fs) { v = 0; a = 0; }           // 停下：回到静止
   }
   let x = d.x + v * dt, on = motorOn;
-  if (x >= X_MAX) {                                    // 到终点：电机停，目标退回手的位置（否则手还会向超前几毫米的旧目标靠拢，读数虚高）
+  if (x >= X_MAX) {
+    // 到终点：木块这一步只走到终点就被挡住，手却已经走完了一整步。示数按"手的新位置 − 木块的旧位置"算，
+    // 所以手要把木块这一步实际走的这一段补上（X_MAX − d.x），停稳后的伸长才等于停下前公式用的伸长，示数不掉
+    p.x += X_MAX - d.x;
     x = X_MAX; v = 0; a = 0;
-    if (motorOn) { on = false; hand = p.x * 100; }
+    if (motorOn) { on = false; hand = p.x * 100; }        // 电机停，目标退回手的位置（否则手还会向超前几毫米的旧目标靠拢，读数虚高）
   }
   // 手与木块的距离始终夹在 [12, 17] cm：木块追上来了，测力计受压时是一根刚性杆，把手顶回去；反过来手也不会离得更远
   const lo = x + HAND_MIN, hi = x + HAND_MAX;
@@ -149,7 +154,7 @@ export function readouts(s, noise = false) {
   const m = BLOCK.mass + WEIGHT_MASS * o.n;
   return [
     { key: 'F', label: '测力计示数 F', value: quantize(pointer(s.dyn.F), F_STEP, noise) + 0, unit: 'N', digits: 1 },   // + 0：别把 −0 写进读数
-    { key: 'v', label: '速度 v', value: quantize(s.dyn.v * 100, F_STEP, false) + 0, unit: 'cm/s', digits: 1 },
+    { key: 'v', label: '速度 v', value: quantize(s.dyn.v * 100, V_STEP, false) + 0, unit: 'cm/s', digits: 1 },
     { key: 'N', label: '压力 N', value: quantize(m * s.params.g, 0.01, false), unit: 'N', digits: 2 },
     { key: 'm', label: '质量 m', value: quantize(m * 1000, 1, false), unit: 'g', digits: 0 },
     { key: 'area', label: '接触面积', value: quantize(AREA[o.face] * 1e4, 1, false), unit: 'cm²', digits: 0 },

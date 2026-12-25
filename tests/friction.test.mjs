@@ -90,14 +90,19 @@ test('匀速拖动：各接触面 × 钩码 × 速度 × g 都收敛到 F = μk�
     near(s.dyn.F, kinetic(surface, n, g), 0.01, `${tag} 2 s 后 F: `);
     near(s.dyn.v * 100, speed, 0.01, `${tag} 2 s 后 v: `);
   }
-  // 慢速（2 cm/s）：毛巾上压 3 个以上钩码会黏滑（见下一条），其余组合照常匀速
-  for (const g of [10, 9.8]) for (const surface of ['wood', 'cotton', 'towel']) for (const n of [0, 1, 2]) {
+  // 慢速（2 cm/s）：毛巾上压 3 个以上钩码会黏滑（见下一条），其余组合都能匀速并保持住
+  for (const g of [10, 9.8]) for (const surface of ['wood', 'cotton', 'towel']) for (const n of surface === 'towel' ? [0, 1, 2] : [0, 1, 2, 3, 4]) {
     const s = make({ n, surface, motor: { on: true, speed: 2 } }, { g });
-    run(s, 6);
     const tag = `g=${g} ${surface} n=${n} v=2`;
-    assert.equal(friction.status(s), '匀速', tag);
+    let t = 0;
+    while (friction.status(s) !== '匀速' && t < 20) { friction.step(s, H); t += H; }
+    assert.equal(friction.status(s), '匀速', `${tag}：20 s 内没有匀速`);
+    run(s, 3);                                                   // 再走 3 s：一直保持匀速
+    assert.equal(friction.status(s), '匀速', `${tag}：3 s 后不再匀速`);
     near(s.dyn.F, kinetic(surface, n, g), 0.01, `${tag} F: `);
     near(s.dyn.v * 100, 2, 0.01, `${tag} v: `);
+    const d = s.dyn.pull.x - s.dyn.x;
+    assert.ok(d >= 0.12 - 1e-12 && d <= 0.17 + 1e-12, `${tag}：距离 ${d}`);
   }
   assert.ok(slowest < 20);
 });
@@ -140,9 +145,32 @@ test('到终点：电机自动关，目标退回手的位置，读数不再爬�
   assert.equal(s.ops.motor.on, false);
   near(s.dyn.pull.x, hand, 1e-12, '手不再前进: ');
   assert.ok(s.dyn.F <= F0 + 1e-9, `读数爬升了：${F0} → ${s.dyn.F}`);
-  near(s.dyn.F, F0, 0.02, '读数保持: ');                   // 最多差最后一步的行程
+  near(s.dyn.F, F0, 1e-6, '读数保持: ');                   // 手补上了木块被终点截掉的那一段，停稳后的拉力不变
   assert.equal(s.dyn.x, 0.70);
   near(val(s, 'F'), 0.3, 1e-9);
+});
+
+test('到终点：停稳后的拉力 = 匀速时的拉力，读数不掉（压线的组合也不掉一格）', () => {
+  // 棉布 n = 0、木板 n = 1（0.45 N）、木板 n = 3（0.75 N）、棉布 n = 4（1.35 N）都压在两格正中间：
+  // 终点挡板截掉木块最后一步的一部分时，示数哪怕低 0.003 N 也会掉到下一格
+  for (const [surface, n, speed] of [['cotton', 0, 8], ['wood', 1, 8], ['cotton', 4, 8], ['wood', 3, 4], ['cotton', 0, 2], ['wood', 0, 8], ['towel', 4, 8]]) {
+    const s = make({ n, surface, motor: { on: true, speed } });
+    let t = 0;
+    while (friction.status(s) !== '匀速' && t < 20) { friction.step(s, H); t += H; }
+    const tag = `${surface} n=${n} v=${speed}`;
+    assert.equal(friction.status(s), '匀速', `${tag}：20 s 内没有匀速`);
+    while (friction.status(s) !== '已到终点' && t < 60) { friction.step(s, H); t += H; }
+    assert.equal(friction.status(s), '已到终点', `${tag}：60 s 内没有到终点`);
+    run(s, 1);
+    assert.equal(s.ops.motor.on, false, tag);
+    near(s.ops.hand, s.dyn.pull.x * 100, 1e-9, `${tag} 目标: `);
+    near(s.dyn.F, kinetic(surface, n, 10), 1e-6, `${tag} 停稳后的 F: `);
+    for (const noise of [false, true]) {
+      assert.equal(val(s, 'F', noise), steadyReading(surface, n, 10, noise), `${tag} noise=${noise}：停稳读数 ${val(s, 'F', noise)} ≠ 匀速读数 ${steadyReading(surface, n, 10, noise)}`);
+    }
+    const d = s.dyn.pull.x - s.dyn.x;
+    assert.ok(d >= 0.12 - 1e-12 && d <= 0.17 + 1e-12, `${tag}：距离 ${d}`);
+  }
 });
 
 test('静摩擦：F ≤ μs·N 时木块不动', () => {
@@ -260,7 +288,14 @@ test('place：把木块推回起点，手跟到 22 cm；越界夹回', () => {
   near(s.dyn.pull.x, 0.55, 1e-12);
   assert.equal(friction.place(s, NaN).dyn.x, 0.10);        // 非法位置：回到起点
   assert.equal(friction.place(s, undefined).dyn.x, 0.10);
+  assert.equal(friction.place(s, 'abc').dyn.x, 0.10);
   assert.equal(s.ops.hand, 22);
+  assert.equal(friction.place(s, '0.43').dyn.x, 0.43);      // 数字字符串照收（与 sanitize 一致）
+  near(s.ops.hand, 55, 1e-9);
+  assert.equal(friction.place(s, '5').dyn.x, 0.70);
+  assert.equal(friction.place(s, '-1').dyn.x, 0.10);
+  assert.equal(friction.place(s, '').dyn.x, 0.10);
+  assert.equal(friction.place(s, null).dyn.x, 0.10);
 });
 
 test('木块冲向静止的手：测力计受压时是刚性杆，手被顶回去，读数为 0', () => {
