@@ -107,7 +107,7 @@ export function createStage(canvas, { pixelRatio = Math.min(window.devicePixelRa
       cam.lookAt(c);
       const prev = { w: stage.width, h: stage.height, pr: renderer.getPixelRatio(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
       renderer.setPixelRatio(1);
-      renderer.setSize(w, h, false);
+      renderer.setSize(w * 2, h * 2, false);   // 2× 超采样：缩略图直接画到画布、不经过带 MSAA 的后期管线，放大一倍再由浏览器缩小显示，边缘不锯齿
       renderer.setClearColor(0x000000, 0);
       renderer.render(sc, cam);
       const url = renderer.domElement.toDataURL('image/png');

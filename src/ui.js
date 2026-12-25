@@ -178,6 +178,7 @@ export class UI {
   /** 运行时每次发事件都会调用 */
   onRuntime() {
     if (this.clearStep.armed) this._cancelClear();   // 确认期间做了别的操作（记录、调器材……）：这次清空作废
+    if (this.undoToast && !this.runtime?.lastRemoved) { this.undoToast.dismiss(); this.undoToast = null; }   // 记录 / 清空 / 撤销之后已经没有可撤销的行
     const n = this.runtime ? this.runtime.rows.length : 0;
     const badge = $('#data-count');
     badge.hidden = n === 0;
@@ -250,6 +251,7 @@ export class UI {
     this.toasts.appendChild(t);
     outTimer = setTimeout(() => t.classList.add('out'), duration - 400);
     killTimer = setTimeout(() => t.remove(), duration);
+    return { dismiss };                 // 调用方可以提前收起这条提示
   }
 
   // ───────────── 3D 浮标 ─────────────
@@ -494,7 +496,8 @@ export class UI {
   _deleteRow(i) {
     if (!this.runtime) return;
     this.runtime.removeRow(i);
-    this.toast(`已删除第 ${i + 1} 组数据`, '', { action: { label: '撤销', onClick: () => this.runtime?.restoreRow() }, duration: 5000 });
+    this.undoToast?.dismiss();            // 只留最新一条：旧提示里的「撤销」恢复的是后来删的那一行
+    this.undoToast = this.toast(`已删除第 ${i + 1} 组数据`, '', { action: { label: '撤销', onClick: () => this.runtime?.restoreRow() }, duration: 5000 });
   }
 
   _renderData() {

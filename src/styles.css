@@ -313,15 +313,18 @@ body {
   background: rgba(240, 166, 58, 0.28);
 }
 
-/* 记录按钮被禁用时的原因：禁用的按钮不显示 title（Chrome、触屏），只能明写在旁边 */
+/* 记录按钮被禁用时的原因：禁用的按钮不显示 title（Chrome、触屏），只能明写在旁边。
+   留出固定宽度：原因出现或消失时右边的「记录」按钮不跟着左右移动（学生正要点的按钮不能从指针底下挪走） */
 .record-hint {
+  min-width: 9.5em;
   color: var(--muted);
   font-size: 12px;
+  text-align: right;
   white-space: nowrap;
 }
 
 .record-hint:empty {
-  display: none;
+  visibility: hidden;
 }
 
 .toast.warn {
