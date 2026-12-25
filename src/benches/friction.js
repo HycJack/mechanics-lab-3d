@@ -14,7 +14,6 @@ const SURFACES = ['wood', 'cotton', 'towel'];     // 单击铺垫时按粗糙程
 const WEIGHT_X = -1.72;
 const WEIGHT_Z = [1.05, -1.05];                   // 平放时每层两只；侧放时每层一只（z = 0），第二层再高 2·r
 const F_LABEL = { x: 5, y: 2.6 };                 // F 浮标：测力计筒身中点的正上方（cm）
-const fmt = (v, d) => String(Number(v.toFixed(d)));
 
 export default {
   id: 'friction',
@@ -115,12 +114,13 @@ export default {
       return m;
     };
     // 拉环：贴在 z = 0 竖直面上的圆片（正反两面），跟随拉环移动
+    const ring = scale.userData.ring;
     const ringHits = new THREE.Group();
     ringHits.name = 'ring-hit';
     const ringFront = proxy(new THREE.CircleGeometry(1.4, 20), ringHits);
     const ringBack = proxy(new THREE.CircleGeometry(1.4, 20), ringHits);
     ringBack.rotation.y = Math.PI;
-    scale.userData.ring.add(ringHits);
+    ring.add(ringHits);
 
     // ── 木块：拖动沿木板移动（抓取相对），单击换放法，右键 / Shift+单击放回起点 ──
     const grab = { x: 0, hand: 0 };
@@ -146,8 +146,9 @@ export default {
     });
 
     // ── 拉环：拖动 = 移动手的位置 ──
+    // 热点挂在拉环本体上（不只是圆片）：圆片在拉环的平面里，钢丝的前表面比它离相机更近，只挂圆片的话按在钢丝上反而拖不动
     ctx.hotspot({
-      object: ringHits, kind: 'drag', plane: 'xz', priority: 3, label: '测力计拉环（左右拖动：移动手的位置）',
+      object: ring, kind: 'drag', plane: 'xz', priority: 3, label: '测力计拉环（左右拖动：移动手的位置）',
       onDrag(s, { delta, first }) {
         if (first) grab.hand = s.ops.hand;
         s.ops.hand = grab.hand + delta.x;           // ops 里的长度用厘米
@@ -193,10 +194,10 @@ export default {
       const blockX = hookX - hook.x;
       const stack = (s.ops.face === 'flat' ? Math.ceil(s.ops.n / 2) : s.ops.n) * 2 * WEIGHT.r;   // 钩码叠起来的高度
       return [
-        { id: 'F', text: `F = ${fmt(r.F.value, 1)} ${r.F.unit}`, position: new THREE.Vector3(hookX + F_LABEL.x, top + hook.y + F_LABEL.y, 0) },
-        { id: 'N', text: `N = ${fmt(r.N.value, 2)} ${r.N.unit}`, position: new THREE.Vector3(blockX, top + block.userData.topY + stack + 1.6, 0) },
+        { id: 'F', text: `F = ${r.F.value.toFixed(1)} ${r.F.unit}`, position: new THREE.Vector3(hookX + F_LABEL.x, top + hook.y + F_LABEL.y, 0) },
+        { id: 'N', text: `N = ${r.N.value.toFixed(2)} ${r.N.unit}`, position: new THREE.Vector3(blockX, top + block.userData.topY + stack + 1.6, 0) },
         // 速度浮标放在木板前沿外的桌面上方：板面和木块上已经没有不压器材的地方
-        { id: 'v', text: `v = ${fmt(r.v.value, 1)} ${r.v.unit}`, position: new THREE.Vector3(blockX, 0.4, 8) },
+        { id: 'v', text: `v = ${r.v.value.toFixed(1)} ${r.v.unit}`, position: new THREE.Vector3(blockX, 0.4, 8) },
       ];
     }
 

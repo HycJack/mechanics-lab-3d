@@ -349,7 +349,8 @@ export class UI {
           const b = el('button', '', String(c.labels ? c.labels[i] : v));
           b.type = 'button';
           b.dataset.value = String(v);
-          b.addEventListener('click', () => this.runtime.setControl(c.path, Number(b.dataset.value)));
+          // 选项可以是数字（挂孔位置、速度），也可以是字符串（接触面、材料）：按声明的类型写入，Number('棉布') 是 NaN
+          b.addEventListener('click', () => this.runtime.setControl(c.path, v));
           input.appendChild(b);
         });
       } else if (c.kind === 'stepper') {
@@ -403,7 +404,7 @@ export class UI {
       if (c.kind === 'select') {
         if (document.activeElement !== input) input.value = String(v);
       } else if (c.kind === 'choice') {
-        for (const b of input.children) b.classList.toggle('on', Number(b.dataset.value) === v);
+        for (const b of input.children) b.classList.toggle('on', b.dataset.value === String(v));
       } else if (c.kind === 'stepper') {
         input.out.textContent = String(v);
       } else if (c.kind === 'range') {
