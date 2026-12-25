@@ -108,8 +108,9 @@ export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
 
 | 对象 | 操作 | 效果 |
 | --- | --- | --- |
+| 木块 | 拖动（平面 xz，只取 x） | 把木块沿木板推回去（内核的 `place(s, x)`），拉环跟着退到 12 cm 处 |
 | 木块 | 单击 | 平放 ↔ 侧放 |
-| 木块 | 右键 / Shift+单击 | 放回起点（拉环跟回） |
+| 木块 | 右键 / Shift+单击 | 放回起点（触屏没有右键：把木块拖回去） |
 | 木块上的钩码 | 单击 | 加一个（4 个后再点回到 0 个） |
 | 木块上的钩码 | 右键 / Shift+单击 | 减一个 |
 | 测力计拉环 | 拖动（平面 xz，只取 x） | 沿木板移动手的位置 |
@@ -119,13 +120,14 @@ export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
 ### 4.3 物理模型
 
 - `params`：`g` ∈ {10, 9.8}。
-- `ops`：`n`（0–4）、`face`（'flat' \| 'side'）、`surface`（'wood' \| 'cotton' \| 'towel'）、`hand`（手的目标位置，m）、`motor`（{ on, speed }，speed ∈ {0.02, 0.04, 0.08} m/s）。
+- `ops`：`n`（0–4）、`face`（'flat' \| 'side'）、`surface`（'wood' \| 'cotton' \| 'towel'）、`hand`（手的目标位置，cm）、`motor`（{ on, speed }，speed ∈ {2, 4, 8} cm/s）。按第一期的约定，`ops` 里的长度用厘米；`dyn` 用 SI。
 - `dyn`：`x`（木块挂钩的位置，m）、`v`、`a`、`hx`（手的实际位置）、`hv`、`still`、`fault`。
-- 范围：`x` ∈ [0.10, 0.70]，起点 0.10。**手与木块的距离** `d = hx − x` 始终夹在 [0.12, 0.17]：手不能比测力计原长更靠近木块（拉环不会穿过木块），也不能拉过 5 N（不会超量程）。初始手在 0.22。
+- 范围：`x` ∈ [0.10, 0.70] m，起点 0.10。**手与木块的距离** `d = hx − x` 始终夹在 [0.12, 0.17] m：手不能比测力计原长更靠近木块（拉环不会穿过木块），也不能拉过 5 N（不会超量程）。初始手在 22 cm。
 - 测力计：`F = clamp(K·(d − L₀) + C·(hv − v), 0, 5)`。内阻尼只作用于手和木块的相对速度，匀速时为零。
 - 运动方程（水平方向）：`m = 0.100 + 0.050·n`，`N = m·g`；静止时静摩擦 `f = F`（`F ≤ μs·N`），否则开始滑动；滑动时 `m·a = F − μk·N`；停下（`v ≤ 0` 且 `F ≤ μs·N`）回到静止；`x` 到 0.70 停住。
-- `sanitize`：把 `ops.hand` 夹进 [x + 0.12, x + 0.17]（x 取当前 `dyn.x`）。
-- `restore(state)`：`ops.hand = 0.22`，`ops.motor.on = false`（存档里没有木块位置，木块总从起点开始）。
+- `sanitize`：把 `ops.hand`（cm）夹进 [100·x + 12, 100·x + 17]（x 为当前 `dyn.x`，m）。
+- `place(s, x)`：`x` 以米给出，夹回 [0.10, 0.70]，`v = 0`，再把手夹回 [100·x + 12, 100·x + 17]。热点拖动木块时调用它，随后框架照常 `sanitize`。
+- `restore(state)`：`ops.hand = 22`，`ops.motor.on = false`（存档里没有木块位置，木块总从起点开始）。
 - 状态（`status`）：`已到终点`（x 到上限）/ `静止`（v < 0.5 cm/s）/ `加速`（a > 0.02 m/s²）/ `减速`（a < −0.02 m/s²）/ `匀速`（v ≥ 0.5 cm/s、|a| ≤ 0.02 m/s² 持续 0.4 s）。匀速时 `F = μk·N`（数值上相差不超过 0.01 N）。
 
 ### 4.4 读数
@@ -184,18 +186,19 @@ export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
 | 支架挂钩 | 拖动（平面 xy，竖直方向） | 改变斜面高度 h（10–30 cm，0.5 cm 一档） |
 | 木块上的钩码 | 单击 / 右键 / Shift+单击 | 加 / 减钩码 |
 | 斜面板面 | 单击 | 木板 ↔ 棉布 |
-| 木块 | 右键 / Shift+单击 | 放回起点 |
+| 木块 | 拖动（沿斜面方向） | 把木块沿斜面推回去（`place(s, x)`），拉环跟着退到 12 cm 处 |
+| 木块 | 右键 / Shift+单击 | 放回起点（触屏：把木块拖回去） |
 | 测力计拉环 | 拖动（沿斜面方向） | 沿斜面移动手的位置 |
 | 面板 | 匀速拖动开关、速度（慢 2 / 中 4 / 快 8 cm/s） | 电机匀速拉木块上坡；到顶自动停 |
 | 面板 | g、斜面高度、钩码个数 | 同 3D 操作 |
 
 ### 5.3 物理模型
 
-- `params`：`g`。`ops`：`h`（斜面高度，0.10–0.30 m）、`n`、`surface`（'wood' \| 'cotton'）、`hand`、`motor`。
+- `params`：`g`。`ops`：`h`（斜面高度，10–30 cm）、`n`、`surface`（'wood' \| 'cotton'）、`hand`（cm）、`motor`。
 - `dyn`：`x`（木块挂钩沿斜面的位置，m）、`v`、`a`、`hx`、`hv`、`still`、`fault`。
-- 范围：斜面长 L = 1.00 m；`sinθ = h / L`，`cosθ = √(1 − sin²θ)`；`x` ∈ [0.05, 0.83]，起点 0.05；手与木块的距离夹在 [0.12, 0.17]（手最远到 1.00 m，正好在板面顶端）。
+- 范围：斜面长 L = 1.00 m；`sinθ = h / L`，`cosθ = √(1 − sin²θ)`；`x` ∈ [0.05, 0.83] m，起点 0.05；手与木块的距离夹在 [0.12, 0.17] m（手最远到 100 cm，正好在板面顶端）。
 - 沿斜面（向上为正）：`G = m·g`；测力计 `F = clamp(K·(hx − x − L₀) + C·(hv − v), 0, 5)`；静止时 `|F − G·sinθ| ≤ μs·G·cosθ` 保持静止；滑动时 `m·a = F − G·sinθ − μk·G·cosθ·sign(v)`；到 0.83 停住。h ≤ 30 cm 时 `tanθ ≤ 0.314 < μs(木板) = 0.375`，木块不会自己下滑。
-- `sanitize`：`h` 夹回 [0.10, 0.30] 并取 0.5 cm 的整数倍；`ops.hand` 夹进 [x + 0.12, x + 0.17]。`restore(state)`：`ops.hand = 0.17`，`ops.motor.on = false`。
+- `sanitize`：`h` 夹回 [10, 30] 并取 0.5 cm 的整数倍；`ops.hand`（cm）夹进 [100·x + 12, 100·x + 17]（x 为当前 `dyn.x`，m）。`place(s, x)`：`x` 以米给出，夹回 [0.05, 0.83]，`v = 0`，再把手夹回同一范围。`restore(state)`：`ops.hand = 17`，`ops.motor.on = false`。
 - 状态：`已到终点` / `静止` / `加速` / `减速` / `匀速`（同上，0.4 s）。匀速时 `F = G·sinθ + μk·G·cosθ`（相差不超过 0.01 N）。
 - 机械效率：`s = x − 0.05`（沿斜面拉过的距离），`h′ = s·sinθ`（上升的高度），`W有 = G·h′`，`W总 = F·s`，`η = W有 / W总 × 100%`。表里的 `s`、`h′`、`F` 是显示值，功和效率由显示值算出。
 
@@ -262,21 +265,20 @@ export function stepPull(p, target, dt, { motor = 0, xMax = Infinity } = {})
 | 对象 | 操作 | 效果 |
 | --- | --- | --- |
 | 物块或测力计 A | 拖动（平面 xy，竖直方向） | 升降物块，改变浸入深度（0–6 cm） |
-| 小桶 | 单击 | 挂到测力计 B 下 ↔ 放回杯嘴下方 |
-| 小桶 | 右键 / Shift+单击 | 把桶里的液体倒入量筒（桶里至少 1 mL，并且已称过重） |
+| 小桶 | 单击 | 在杯嘴下方 → 挂到测力计 B 下；挂在测力计 B 下 → 把桶里的液体倒入量筒并放回杯嘴下方（桶是空的时只是放回） |
 | 量筒 | 单击 | 倒掉液体 |
 | 面板 | 液体（水 / 盐水 / 酒精）、物块（铝圆柱 / 铁圆柱）、g | 切换后所有测量作废重来 |
 
 ### 6.3 物理模型
 
 - `params`：`g`。
-- `ops`：`liquid`、`object`（'al' \| 'fe'）、`depth`（物块底部在液面下的深度，0–0.06 m）、`hung`（小桶是否挂在测力计 B 下）、`bucketVol`（桶里的液体，mL）、`cylVol`（量筒里的液体，mL）。
+- `ops`：`liquid`、`object`（'al' \| 'fe'）、`depth`（物块底部在液面下的深度，0–6 cm）、`hung`（小桶是否挂在测力计 B 下）、`bucketVol`（桶里的液体，mL）、`cylVol`（量筒里的液体，mL）。
 - `dyn`：`gAir`（空气中测得的物重读数，未测为 null）、`spilled`（溢水杯自上次补满以来排开的最大体积）、`weighed`（小桶称重结果 { g, v }，没有为 null）、`poured`（倒入量筒时的 { v }，没有为 null）、`still`、`fault`。
 - 排开体积 `V = πr²·min(depth, H)`（mL）；浮力 `F浮 = ρ·g·V / 1000`（N）；测力计 A 的示数：空气中 `G = m·g`，浸入后 `F′ = G − F浮`。
 - **溢出记账**：物块浸入或继续下放时 `Δ = max(0, V − spilled)`；小桶在杯嘴下方（没挂在测力计 B 上）时 `bucketVol += Δ`；`spilled = max(spilled, V)`。小桶挂在测力计 B 上时溢出的液体不进小桶（简化：溢水杯的液面会高过杯嘴）。物块提出液面（depth = 0）时 `spilled = 0`，溢水杯补满到杯嘴。
 - **物重**：depth = 0 且示数稳定 0.4 s 时记下 `gAir`（已按量具模型取整）。g 或物块变化后清空。
 - **称小桶**：小桶挂在测力计 B 下且示数稳定 0.4 s 时记下 `weighed = { g: 读数, v: bucketVol }`；测力计 B 的读数是 `ρ·g·bucketVol / 1000`（已调零）。
-- **倒入量筒**：需要 `weighed` 存在；`poured = { v: bucketVol }`，`cylVol = bucketVol`，`bucketVol = 0`。
+- **倒入量筒**：需要 `weighed` 存在且桶里至少 1 mL；`poured = { v: bucketVol }`，`cylVol = bucketVol`，`bucketVol = 0`，小桶放回杯嘴下方。
 - **作废**：`V` 变化（浸入深度变化、换物块）、换液体、换 g、倒空量筒，都把 `weighed` 和 `poured` 清空；换液体或物块时同时清空小桶和量筒。
 - `restore(state)`：`depth = 0`，`hung = false`，`bucketVol = cylVol = 0`，`gAir = weighed = poured = null`。
 - 状态（`status`）与记录门控——能记录时状态为 `可记录`，否则是原因（按顺序取第一条）：
