@@ -13,6 +13,11 @@ const HANG = HOOK.arcR - HOOK.wireR + HOOK.eyeR - HOOK.eyeWireR;    // 羊眼中
 const fmt = (v, d) => String(Number(v.toFixed(d)));
 const nearestHole = (v) => sim.HOLES.reduce((b, h) => (Math.abs(h - v) < Math.abs(b - v) ? h : b), sim.HOLES[0]);
 const holeLabel = (h, sgn, scaleOn) => `${sgn < 0 ? '左' : '右'}侧挂孔 ${h} cm（${scaleOn ? '单击：把测力计挂钩移到这个孔' : '单击：挂到这里；再点：加一个；右键：减一个'}）`;
+const modeLabel = (mode) => (mode === 'scale' ? '测力计' : '钩码');
+const SIDES = [['left', -1], ['right', 1]];                     // 每帧都要用：别在 sync 里现建数组
+const F2_SIDE = 5.2;                                            // 测力计 F₂ 浮标离筒身轴线的距离（cm，垂直于筒身）：筒半径 0.95 + 浮标半宽
+// 测力计松弛（没拉力）时 F₂ 与 l₂ 都没有意义：表格与 CSV 用同一个谓词写成「—」
+const slackScale = (r) => r.mode === 'scale' && r.F2 === 0;
 
 export default {
   id: 'lever',
@@ -25,11 +30,14 @@ export default {
     '在支点左侧挂钩码（阻力 F₁），记下钩码重和力臂 l₁。',
     '在支点右侧挂钩码（或用弹簧测力计拉），使杠杆在水平位置平衡，记下 F₂ 和 l₂。',
     '改变力和力臂，重复实验，至少记录 3 组数据。',
-    '打开「数据」作图，点「得出结论」。',
+    '打开「数据」作图，关闭后点右侧的「得出结论」。',
   ],
   camera: { pos: [0, 31, 128], target: [0, 16, 0] },
   fitWidth: 72,                                                // 默认视角必须完整看到的宽度（cm）：螺杆两端 + 螺母
   sim,
+  controlHint: '平衡螺母：在 3D 里拖动杠杆两端的螺母来调平。',
+  /** 打开「读数误差」时给学生的提醒：只在测力计没启用、误差开关看不出区别时说 */
+  noiseNote: (state) => (state.ops.scale.on ? '' : '钩码的重和挂孔位置都是整数读数，不会带读数误差；用弹簧测力计时读数会带误差。'),
   controls: [
     { path: 'params.g', label: 'g', kind: 'select', options: [10, 9.8], unit: 'N/kg' },
     { path: 'ops.left.n', label: '左侧钩码', kind: 'stepper', min: 0, max: sim.MAX_WEIGHTS, step: 1 },
@@ -43,13 +51,19 @@ export default {
     columns: [
       { key: 'F1', label: 'F₁', unit: 'N', digits: 2 },
       { key: 'l1', label: 'l₁', unit: 'cm', digits: 1 },
-      { key: 'F2', label: 'F₂', unit: 'N', digits: 2 },
-      { key: 'l2', label: 'l₂', unit: 'cm', digits: 1 },
+      { key: 'F2', label: 'F₂', unit: 'N', digits: 2, blank: slackScale },
+      { key: 'l2', label: 'l₂', unit: 'cm', digits: 1, blank: slackScale },
       { key: 'M1', label: 'F₁l₁', unit: 'N·cm', digits: 2 },
       { key: 'M2', label: 'F₂l₂', unit: 'N·cm', digits: 2 },
+      { key: 'modeLabel', label: '方式' },                     // 结论的容差随方式变，学生要看得见这一组用的是哪一种
       { key: 'status', label: '状态' },
     ],
-    capture: (s, noise) => sim.capture(s, noise),
+    capture: (s, noise) => {
+      const row = sim.capture(s, noise);
+      return { ...row, modeLabel: modeLabel(row.mode) };
+    },
+    // 旧存档没有「方式」列：按 mode 补（没有 mode 的更旧存档按钩码算）
+    fill: (row) => { if (row.modeLabel === undefined) row.modeLabel = modeLabel(row.mode); },
   },
   charts: [
     { title: 'F₁l₁ – F₂l₂', x: 'M2', y: 'M1', fit: 'origin', xLabel: 'F₂l₂ / (N·cm)', yLabel: 'F₁l₁ / (N·cm)', filter: (r) => r.status === '平衡' },
@@ -112,7 +126,8 @@ export default {
       for (const sgn of [-1, 1]) {
         const side = sgn < 0 ? 'left' : 'right';
         for (const face of [1, -1]) {
-          const disc = proxy(new THREE.CircleGeometry(0.62, 16), beam, sgn * h, BEAM.holeY, face * (BEAM.thick / 2 + 0.06));
+          // 命中代理半径 0.9 cm（默认视角约 23 px）：孔距 5 cm 互不重叠，杠杆摆动时也点得中，触屏手指也够得着
+          const disc = proxy(new THREE.CircleGeometry(0.9, 20), beam, sgn * h, BEAM.holeY, face * (BEAM.thick / 2 + 0.06));
           if (face < 0) disc.rotation.y = Math.PI;
           const hs = ctx.hotspot({
             object: disc, kind: 'click', priority: 1,
@@ -137,8 +152,8 @@ export default {
 
     // ── 钩码：沿尺身拖动换孔，拖到本侧两端以外取下 ──
     const chains = {};
-    const wStart = {};
-    for (const [side, sgn] of [['left', -1], ['right', 1]]) {
+    const wStart = {};                                              // 每次拖动开始时记住 { pos, n, took }
+    for (const [side, sgn] of SIDES) {
       const g = new THREE.Group();
       g.name = `chain-${side}`;
       const items = [];
@@ -149,10 +164,16 @@ export default {
         ctx.hotspot({
           object: w, kind: 'drag', plane: 'xy', priority: 2, label: '钩码（沿尺身拖动换孔，拖到两端外取下）',
           onDrag(s, { delta, first }) {
-            if (first) wStart[side] = s.ops[side].pos;
-            const x = wStart[side] + sgn * (delta.x * Math.cos(s.dyn.theta) + delta.y * Math.sin(s.dyn.theta));
-            if (x < 3 || x > 31) s.ops[side].n = 0;
-            else s.ops[side].pos = nearestHole(x);
+            const st = wStart[side] || (wStart[side] = { pos: 0, n: 0, took: false });
+            if (first) { st.pos = s.ops[side].pos; st.n = s.ops[side].n; st.took = false; }
+            const x = st.pos + sgn * (delta.x * Math.cos(s.dyn.theta) + delta.y * Math.sin(s.dyn.theta));
+            if (x < 3 || x > 31) {
+              if (s.ops[side].n > 0) st.took = true;                // 这次拖动把钩码取下了
+              s.ops[side].n = 0;
+            } else {
+              s.ops[side].pos = nearestHole(x);
+              if (st.took) s.ops[side].n = st.n;                    // 又拖回尺身上：把这次拖动取下的钩码原样挂回
+            }
           },
         });
       }
@@ -219,10 +240,12 @@ export default {
       return { x: x * Math.cos(th) + EYE * Math.sin(th), y: sim.PIVOT_Y + x * Math.sin(th) - EYE * Math.cos(th) - HANG };
     }
 
+    let dashKey = '';                                                 // 上一次排过虚线的（挂钩、拉环、偏角、标注开关）
+
     function sync(s) {
       beam.rotation.z = s.dyn.theta;
       beam.userData.setNuts(s.ops.nutL, s.ops.nutR);
-      for (const [side, sgn] of [['left', -1], ['right', 1]]) {
+      for (const [side, sgn] of SIDES) {
         const w = s.ops[side];
         const { g, items } = chains[side];
         g.visible = w.n > 0;
@@ -251,18 +274,23 @@ export default {
         const hookY = sim.PIVOT_Y + sf.py * 100;
         const d = Math.hypot(s.ops.scale.hx - hookX, s.ops.scale.hy - hookY) / 100;   // 挂钩到拉环（m）
         scale.position.set(hookX, hookY, 0);
-        if (sf.F > 0) {
-          scale.rotation.z = Math.atan2(sf.ux, -sf.uy);          // 筒身（局部 −Y）指向拉环
-          scale.userData.setExtension(sf.F);                      // 1 N/cm
-          if (annotations) {
-            const foot = sf.px * sf.uy - sf.py * sf.ux;            // 支点到作用线的有向距离（m）
-            const fx = sf.uy * foot, fy = -sf.ux * foot;           // 垂足（相对支点，m）
-            const footX = fx * 100, footY = sim.PIVOT_Y + fy * 100;
-            // 作用线：从垂足（若在挂钩后方）或挂钩画到拉环
-            const t0 = Math.min(0, -(sf.px * sf.ux + sf.py * sf.uy));   // 垂足沿作用线的参数（m，负值在挂钩后方）
-            const len = (d - t0) * 100;
-            const n = Math.min(DASH_MAX, Math.floor(len));
-            const rot = Math.atan2(sf.ux, -sf.uy);
+        // 筒身（局部 −Y）始终指向拉环：松弛时也跟手，斜着拉时拉环才不会离开指针。
+        // 只有方向退化（拉环正压在挂钩上）才让测力计自然下垂
+        scale.rotation.z = sf.ux === 0 && sf.uy === 0 ? 0 : Math.atan2(sf.ux, -sf.uy);
+        scale.userData.setExtension(sf.F);                      // 1 N/cm
+        if (sf.F > 0 && annotations) {
+          const foot = sf.px * sf.uy - sf.py * sf.ux;            // 支点到作用线的有向距离（m）
+          const fx = sf.uy * foot, fy = -sf.ux * foot;           // 垂足（相对支点，m）
+          const footX = fx * 100, footY = sim.PIVOT_Y + fy * 100;
+          // 作用线：从垂足（若在挂钩后方）或挂钩画到拉环。超量程时拉环停在 5 N、手还在往前：线到拉环为止
+          const t0 = Math.min(0, -(sf.px * sf.ux + sf.py * sf.uy));   // 垂足沿作用线的参数（m，负值在挂钩后方）
+          const len = (Math.min(d, 0.12 + sf.F / 100) - t0) * 100;
+          const n = Math.min(DASH_MAX, Math.floor(len));
+          const rot = scale.rotation.z;
+          // 虚线排布只取决于挂钩、拉环、偏角与标注开关：四者都没变就沿用上一帧的排布
+          const key = `${hookX},${hookY},${s.ops.scale.hx},${s.ops.scale.hy},${s.dyn.theta},${annotations}`;
+          if (key !== dashKey) {
+            dashKey = key;
             actionLine.children.forEach((bar, i) => {
               bar.visible = i < n;
               if (i >= n) return;
@@ -270,28 +298,24 @@ export default {
               bar.position.set(hookX + sf.ux * t, hookY + sf.uy * t, 1.0);
               bar.rotation.z = rot;
             });
-            actionLine.visible = n > 0;
-            // 力臂：支点到垂足
-            armLine.visible = true;
-            armLine.scale.x = Math.max(0.001, sf.arm * 100);
-            armLine.position.set(footX / 2, sim.PIVOT_Y + fy * 50, 1.0);
-            armLine.rotation.z = Math.atan2(fy, fx);
-            // 直角标记：垂足处一个 a = 0.6 cm 的方角——A 平行于力臂、沿作用线外移 a；B 平行于作用线、沿力臂外移 a。
-            // A 若从垂足画起会整条埋在同色同 z 的力臂条里，方角就只剩一条边；力臂比 a 还短时方角会越过支点，不画
-            const a = 0.6;
-            if (sf.arm * 100 >= a) {
-              const nx = -fx / sf.arm, ny = -fy / sf.arm;          // 垂足 → 支点（单位向量）
-              corner[0].visible = corner[1].visible = true;
-              corner[0].position.set(footX + sf.ux * a + (nx * a) / 2, footY + sf.uy * a + (ny * a) / 2, 1.0);
-              corner[0].rotation.z = Math.atan2(ny, nx);
-              corner[1].position.set(footX + nx * a + (sf.ux * a) / 2, footY + ny * a + (sf.uy * a) / 2, 1.0);
-              corner[1].rotation.z = Math.atan2(sf.uy, sf.ux);
-            }
           }
-        } else {
-          // 拉环比测力计原长还近：没有拉力，测力计从挂钩自然下垂，不画作用线与力臂
-          scale.rotation.z = 0;
-          scale.userData.setExtension(0);
+          actionLine.visible = n > 0;
+          // 力臂：支点到垂足
+          armLine.visible = true;
+          armLine.scale.x = Math.max(0.001, sf.arm * 100);
+          armLine.position.set(footX / 2, sim.PIVOT_Y + fy * 50, 1.0);
+          armLine.rotation.z = Math.atan2(fy, fx);
+          // 直角标记：垂足处一个 a = 0.6 cm 的方角——A 平行于力臂、沿作用线外移 a；B 平行于作用线、沿力臂外移 a。
+          // A 若从垂足画起会整条埋在同色同 z 的力臂条里，方角就只剩一条边；力臂比 a 还短时方角会越过支点，不画
+          const a = 0.6;
+          if (sf.arm * 100 >= a) {
+            const nx = -fx / sf.arm, ny = -fy / sf.arm;          // 垂足 → 支点（单位向量）
+            corner[0].visible = corner[1].visible = true;
+            corner[0].position.set(footX + sf.ux * a + (nx * a) / 2, footY + sf.uy * a + (ny * a) / 2, 1.0);
+            corner[0].rotation.z = Math.atan2(ny, nx);
+            corner[1].position.set(footX + nx * a + (sf.ux * a) / 2, footY + ny * a + (sf.uy * a) / 2, 1.0);
+            corner[1].rotation.z = Math.atan2(sf.uy, sf.ux);
+          }
         }
       }
     }
@@ -316,8 +340,15 @@ export default {
       }
       if (sf) {
         const foot = sf.px * sf.uy - sf.py * sf.ux;
-        out.push({ id: 'F2', text: `${r.F2.label} = ${fmt(r.F2.value, 1)} ${r.F2.unit}`, position: new THREE.Vector3(sf.px * 100 + sf.ux * 6 + 2.4, sim.PIVOT_Y + sf.py * 100 + sf.uy * 6, 0) });
-        if (sf.F > 0) out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: new THREE.Vector3(sf.uy * foot * 50, sim.PIVOT_Y - sf.ux * foot * 50 + 1.1, 0) });   // 没有拉力就没有力臂
+        // F₂：文字取读数（超量程时是「> 5.0 N」，与面板一致）；位置沿垂直于筒身的方向让开，浮标不压在筒上
+        const f2Text = r.F2.text !== undefined ? `${r.F2.label} ${r.F2.text}` : `${r.F2.label} = ${fmt(r.F2.value, 1)} ${r.F2.unit}`;
+        out.push({ id: 'F2', text: f2Text, position: new THREE.Vector3(sf.px * 100 + sf.ux * 6 - sf.uy * F2_SIDE, sim.PIVOT_Y + sf.py * 100 + sf.uy * 6 + sf.ux * F2_SIDE, 0) });
+        if (sf.F > 0) {
+          // l₂：贴在力臂中点；力臂很短时离支点最少 6 cm（与 l₁ 一样），免得盖住刀承
+          const dir = foot < 0 ? -1 : 1;                       // 支点 → 垂足 的方向（单位向量 = (uy, −ux)·dir）
+          const half = Math.max(sf.arm * 50, 6);
+          out.push({ id: 'l2', text: `${r.l2.label} = ${fmt(r.l2.value, 1)} ${r.l2.unit}`, position: new THREE.Vector3(sf.uy * dir * half, sim.PIVOT_Y - sf.ux * dir * half + 1.1, 0) });   // 没有拉力就没有力臂
+        }
       } else if (s.ops.right.n) {
         const right = s.ops.right;
         const p = hangPoint(s, 'right', 1);

@@ -30,6 +30,7 @@ const check = (name, cond, detail = '') => {
 // 凡是"等画面变化"的步骤都改成等条件成立（poll 间隔 100 ms），不用固定的睡眠。
 try {
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(180000);   // 改视口时 Puppeteer 可能隐式重载页面；软件渲染慢，30 s 的默认导航超时不够
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
   page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); console.log('[console.error]', m.text()); } });
@@ -73,9 +74,11 @@ try {
   await page.waitForFunction(() => !document.getElementById('lab').hidden);
   check('地址栏带 #exp=lever', (await lab(() => location.hash)) === '#exp=lever');
   check('标题', (await page.$eval('#lab-title', (e) => e.textContent)) === '探究杠杆的平衡条件');
-  // 刚进来杠杆还在摆：记录按钮必须是灰的（快进内核之前测）
+  // 刚进来杠杆还在摆：记录按钮必须是灰的（快进内核之前测），旁边写明原因
   await frames(3);
   check('摆动中时记录按钮禁用', await page.$eval('#btn-record', (b) => b.disabled));
+  await page.waitForFunction(() => document.getElementById('record-hint').textContent === '摆动中', { timeout: 60000, polling: 100 });
+  check('摆动中时记录按钮旁写明「摆动中」', (await page.$eval('#record-hint', (e) => e.textContent)) === '摆动中' && (await page.$eval('#data-record-hint', (e) => e.textContent)) === '摆动中');
   // 杠杆自己摆停要几分钟：先在页面里把内核快进 10 s（仍是 1/240 s 定步长），再等两帧让模型同步
   await lab(() => {
     const r = window.__lab.app.runtime;
@@ -153,6 +156,10 @@ try {
   check('记录后角标为 1', (await page.$eval('#data-count', (e) => e.textContent)) === '1' && (await page.$eval('#data-count', (e) => e.hidden)) === false);
   await page.click('#btn-data');
   check('数据表 1 行', (await page.$$eval('#data-tbody tr', (els) => els.length)) === 1);
+  const head = await page.$$eval('#data-thead th', (els) => els.map((e) => e.textContent));
+  check('表头有「方式」列（在 F₂l₂ 之后、状态之前）', head.includes('方式') && head.indexOf('方式') === head.indexOf('F₂l₂ / N·cm') + 1 && head.indexOf('方式') === head.indexOf('状态') - 1, JSON.stringify(head));
+  const firstRow = await page.$$eval('#data-tbody tr:first-child td', (els) => els.map((e) => e.textContent));
+  check('这一行的方式写「钩码」', firstRow[head.indexOf('方式')] === '钩码', JSON.stringify(firstRow));
   await frames(2);   // 图线是下一帧才画的
   const ink1 = await chartInk();
   check('图线已画出', ink1.points > 0, `数据点像素 ${ink1.points}，拟合线像素 ${ink1.fit}（只有一个点，不该有拟合线）`);
@@ -172,18 +179,55 @@ try {
   await page.keyboard.press('Escape');
   check('Esc 关闭弹窗', (await page.$eval('#help', (e) => e.hidden)) === true);
 
-  // 删行与重置
+  // 删行与撤销
   await page.click('#btn-data');
   await page.click('#data-tbody .row-del');
   check('删行后表格为空', (await page.$$eval('#data-tbody tr.empty', (els) => els.length)) === 1);
-  // 清空数据要两次点击：第一次只把按钮换成确认，第二次才真的清空
-  await page.click('#data-record');   // 记一行，让弹窗里有一行数据
-  const rowsBefore = await lab(() => window.__lab.app.runtime.rows.length);
-  await page.click('#data-clear');
-  const armed = await lab(() => ({ rows: window.__lab.app.runtime.rows.length, label: document.getElementById('data-clear').textContent }));
-  await page.click('#data-clear');
-  const cleared = await lab(() => ({ rows: window.__lab.app.runtime.rows.length, empty: document.querySelectorAll('#data-tbody tr.empty').length, label: document.getElementById('data-clear').textContent }));
-  check('清空数据：第一次点只确认，第二次点才清空', rowsBefore === 1 && armed.rows === 1 && armed.label === '再点一次确认清空' && cleared.rows === 0 && cleared.empty === 1 && cleared.label === '清空数据', `点一次：${JSON.stringify(armed)}；再点一次：${JSON.stringify(cleared)}`);
+  // 提示只停 5 s，而无头软件渲染约 1 帧/秒：真实鼠标点一次要等好几帧。这里再记一行、在页面里点删除，
+  // 然后读提示、查层级并点「撤销」——一次求值里做完，不受机器快慢影响
+  const undo = await lab(() => {
+    document.getElementById('data-record').click();            // 再记一行，让表里有数据
+    document.querySelector('#data-tbody .row-del').click();    // 删除
+    const all = [...document.querySelectorAll('#toasts .toast')];
+    const mine = all.at(-1);                                   // 刚才这一下弹出的提示（前面真实鼠标那次删除的提示可能还在）
+    const b = mine?.querySelector('.toast-action');
+    const r = b?.getBoundingClientRect();
+    const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    const before = { rows: window.__lab.app.runtime.rows.length, text: mine?.textContent ?? null, action: b?.textContent ?? null, onTop: top === b };
+    b?.click();                                                // 撤销
+    return { before, after: { rows: window.__lab.app.runtime.rows.length, tableRows: document.querySelectorAll('#data-tbody tr').length, toasts: mine?.isConnected ? 1 : 0 } };
+  });
+  check('删行后提示「已删除第 1 组数据」并带「撤销」按钮，按钮在数据弹窗之上', undo.before.rows === 0 && undo.before.text?.includes('已删除第 1 组数据') && undo.before.action === '撤销' && undo.before.onTop, JSON.stringify(undo.before));
+  check('点「撤销」后这一行回到表里，提示收起', undo.after.rows === 1 && undo.after.tableRows === 1 && undo.after.toasts === 0, JSON.stringify(undo.after));
+
+  // 清空数据要两次点击，而且双击的第二下不算数（武装后 600 ms 内的点击被忽略）。
+  // 3 秒的确认窗口比无头软件渲染下的一次真实点击还短，所以这几步都在页面里点。
+  await lab(() => document.getElementById('data-record').click());   // 再记一行：现在 2 行
+  const arm = await lab(async () => {
+    const b = document.getElementById('data-clear');
+    const rows = () => window.__lab.app.runtime.rows.length;
+    const before = rows();
+    b.click();                                    // 第一下：只武装
+    const armed = { rows: rows(), label: b.textContent };
+    await new Promise((r) => setTimeout(r, 3300));   // 3 秒不点：自动恢复
+    return { before, armed, disarmed: { rows: rows(), label: b.textContent } };
+  });
+  check('清空数据：点一下只确认，3 秒不点就恢复「清空数据」', arm.before === 2 && arm.armed.rows === 2 && arm.armed.label === '再点一次确认清空' && arm.disarmed.rows === 2 && arm.disarmed.label === '清空数据', `点之前 ${arm.before} 行；点一下：${JSON.stringify(arm.armed)}；3 秒后：${JSON.stringify(arm.disarmed)}`);
+  // 双击：同一任务连点两下，再等 700 ms 点第三下
+  const clear = await lab(async () => {
+    const b = document.getElementById('data-clear');
+    const rows = () => window.__lab.app.runtime.rows.length;
+    b.click();                                    // 第一下：武装
+    const one = { rows: rows(), label: b.textContent };
+    const t0 = performance.now();
+    b.click();                                    // 双击的第二下
+    const dbl = { rows: rows(), label: b.textContent, gap: performance.now() - t0 };
+    await new Promise((r) => setTimeout(r, 700));
+    b.click();                                    // 0.7 s 后：这次才是确认
+    return { one, dbl, cleared: { rows: rows(), empty: document.querySelectorAll('#data-tbody tr.empty').length, label: b.textContent, gap: performance.now() - t0 } };
+  });
+  check('清空数据：双击的第二下不清空', clear.one.rows === 2 && clear.one.label === '再点一次确认清空' && clear.dbl.rows === 2 && clear.dbl.label === '再点一次确认清空' && clear.dbl.gap < 600, `第一下后 ${JSON.stringify(clear.one)}；第二下（相隔 ${clear.dbl.gap.toFixed(1)} ms）后 ${JSON.stringify(clear.dbl)}`);
+  check('清空数据：0.7 s 后再点一次才清空，按钮恢复「清空数据」', clear.cleared.rows === 0 && clear.cleared.empty === 1 && clear.cleared.label === '清空数据' && clear.cleared.gap >= 600, `第三下（距第一下 ${clear.cleared.gap.toFixed(0)} ms）后 ${JSON.stringify(clear.cleared)}`);
   await page.click('#data-close');
   await page.click('#btn-reset');
   check('重置：钩码清零，g 保留', (await lab(() => { const r = window.__lab.app.runtime; return r.getControl('ops.left.n') === 0 && r.getControl('ops.right.n') === 0 && r.getControl('params.g') === 10; })) === true);
@@ -197,6 +241,10 @@ try {
     await page.mouse.up();
   };
   const hole = async (x) => {
+    // 挂上钩码杠杆就开始摆：先把内核快进到停稳、模型同步一帧，再按屏幕坐标去点——
+    // 否则算出来的位置在点击落地之前已经跟着杠杆移走（机器越慢越容易点空）
+    await lab(() => { const r = window.__lab.app.runtime; for (let i = 0; i < 2400; i++) r.sim.step(r.state, 1 / 240); });
+    await frames(1);
     const p = await screenOf(`[${x},-3.35,0.36]`);
     await page.mouse.click(p.x, p.y);
   };
@@ -307,6 +355,31 @@ try {
   // 返回
   await page.click('#btn-back');
   check('返回首页，场景里没有杠杆模型', (await page.$eval('#home', (e) => e.hidden)) === false && (await lab(() => window.__lab.stage.scene.children.filter((c) => c.name === 'lever').length)) === 0);
+
+  // 首页页脚：清除本机存档（两步确认；共用机器上的存档）。与清空数据同一套：先真实点一下看武装与 3 秒恢复，
+  // 再在页面里连点两下（双击不清除）、0.7 s 后点第三下（清除）——软件渲染约 1 帧/秒，真实点击的间隔测不准
+  const saveKeys = () => lab(() => Object.keys(localStorage).filter((k) => k.startsWith('mech-lab:v1:')).length);
+  const keysBefore = await saveKeys();
+  check('首页有「清除本机存档」按钮，本机确实有存档', (await page.$eval('#home-clear-save', (e) => e.textContent)) === '清除本机存档' && keysBefore >= 1, `存档 ${keysBefore} 份`);
+  await page.click('#home-clear-save');
+  const saveArmed = await lab(() => ({ keys: Object.keys(localStorage).filter((k) => k.startsWith('mech-lab:v1:')).length, label: document.getElementById('home-clear-save').textContent }));
+  await page.waitForFunction(() => document.getElementById('home-clear-save').textContent === '清除本机存档', { timeout: 60000, polling: 100 });
+  check('清除本机存档：点一下只确认，3 秒不点就恢复', saveArmed.keys === keysBefore && saveArmed.label === '再点一次确认清除', JSON.stringify(saveArmed));
+  const saveClear = await lab(async () => {
+    const b = document.getElementById('home-clear-save');
+    const keys = () => Object.keys(localStorage).filter((k) => k.startsWith('mech-lab:v1:')).length;
+    b.click();
+    const t0 = performance.now();
+    b.click();
+    const dbl = { keys: keys(), label: b.textContent, gap: performance.now() - t0 };
+    await new Promise((r) => setTimeout(r, 700));
+    b.click();
+    const t = document.getElementById('toasts').lastElementChild;
+    const r = t ? t.getBoundingClientRect() : null;
+    return { dbl, cleared: { keys: keys(), label: b.textContent, toast: t ? t.textContent : null, shown: !!r && r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, gap: performance.now() - t0 } };
+  });
+  check('清除本机存档：双击不清除', saveClear.dbl.keys === keysBefore && saveClear.dbl.label === '再点一次确认清除' && saveClear.dbl.gap < 600, JSON.stringify(saveClear.dbl));
+  check('清除本机存档：0.7 s 后再点一次才清除，首页上看得见「已清除本机存档。」', saveClear.cleared.keys === 0 && saveClear.cleared.label === '清除本机存档' && saveClear.cleared.toast === '已清除本机存档。' && saveClear.cleared.shown && saveClear.cleared.gap >= 600, JSON.stringify(saveClear.cleared));
 
   // 未知实验回到首页
   await page.goto(`${url}#exp=nope`, { waitUntil: 'domcontentloaded', timeout: 180000 });

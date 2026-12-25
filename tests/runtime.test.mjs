@@ -297,6 +297,48 @@ test('存档：ops 里的数组按类型逐个恢复（按值拷贝）', () => {
   assert.deepEqual(rt.state.ops.nums, [3, 4]);         // 按值拷贝：之后改存档不影响状态
 });
 
+test('旧存档：行里缺后来才加的列时，restore 先交给 table.fill 补（补不上才丢）', () => {
+  const modeLabel = (mode) => (mode === 'scale' ? '测力计' : '钩码');
+  const capture = (s, noise) => { const row = lever.capture(s, noise); return { ...row, modeLabel: modeLabel(row.mode) }; };
+  const oldBench = {
+    ...bench,
+    id: 'old-save-test',
+    table: {
+      columns: [
+        { key: 'F1', label: 'F₁', unit: 'N', digits: 2 },
+        { key: 'F2', label: 'F₂', unit: 'N', digits: 2 },
+        { key: 'modeLabel', label: '方式' },
+        { key: 'status', label: '状态' },
+      ],
+      capture,
+      fill: (row) => { if (row.modeLabel === undefined) row.modeLabel = modeLabel(row.mode); },
+    },
+  };
+  const rt = new BenchRuntime(oldBench, { save: false });
+  rt.setControl('ops.left.n', 2);
+  rt.record();
+  assert.equal(rt.rows[0].modeLabel, '钩码');                  // 新记录自带这一列
+
+  const old = [                                               // 这一版之前的存档：没有 modeLabel
+    { F1: 1, F2: 0.5, status: '平衡', mode: 'weights' },
+    { F1: 1, F2: 1.1, status: '平衡', mode: 'scale' },
+    { F1: 1, F2: 0.5, status: '平衡' },                       // 更旧的存档：连 mode 都没有
+  ];
+  rt.restore({ rows: old });
+  assert.equal(rt.rows.length, 3);
+  assert.deepEqual(rt.rows.map((r) => r.modeLabel), ['钩码', '测力计', '钩码']);
+  assert.equal(old[0].modeLabel, undefined);                   // 补的是恢复出来的行，存档对象本身不动
+
+  rt.restore({ rows: [{ F1: 1, status: '平衡', mode: 'weights' }] });                     // 缺的不是 fill 负责的列：补不上，丢弃
+  assert.equal(rt.rows.length, 0);
+  rt.restore({ rows: [{ F1: 1, F2: 0.5, status: '平衡', mode: 'weights', modeLabel: { x: 1 } }] });   // 列值类型不对：丢弃
+  assert.equal(rt.rows.length, 0);
+
+  const noFill = new BenchRuntime({ ...oldBench, table: { ...oldBench.table, fill: undefined } }, { save: false });
+  noFill.restore({ rows: old });                              // 没声明 fill 的试验台：缺列的行照旧丢弃
+  assert.equal(noFill.rows.length, 0);
+});
+
 test('事件：每次操作都会通知', () => {
   const rt = new BenchRuntime(bench, { save: false });
   const kinds = [];
@@ -319,4 +361,23 @@ test('存档不可用：构造时就探测，saveOk 为 false，不抛错', () =
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test('暂停期间改器材：dirtyWhilePaused 置位，恢复运行后清除', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  assert.equal(rt.dirtyWhilePaused, false);
+  rt.setRunning(false);
+  rt.setControl('ops.left.n', 2);              // 暂停中动面板：状态没跟着走
+  assert.equal(rt.dirtyWhilePaused, true);
+  rt.setRunning(true);
+  assert.equal(rt.dirtyWhilePaused, false);     // 恢复运行后状态会重新跟上
+  rt.setRunning(false);
+  rt.touched();                                // 3D 热点改 ops 也算
+  assert.equal(rt.dirtyWhilePaused, true);
+  rt.setRunning(true);
+  rt.setControl('ops.left.n', 1);              // 运行中改器材不算
+  assert.equal(rt.dirtyWhilePaused, false);
+  rt.setRunning(false);
+  rt.reset();                                  // 暂停中重置也算
+  assert.equal(rt.dirtyWhilePaused, true);
 });

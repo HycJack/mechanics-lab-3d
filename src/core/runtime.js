@@ -52,6 +52,7 @@ export class BenchRuntime {
     this.steps = [];
     this.noise = true;          // 读数误差：默认打开
     this.running = true;
+    this.dirtyWhilePaused = false;   // 暂停期间改过器材：状态没跟着走，恢复运行前不能记录
     this.timeScale = 1;
     this.acc = 0;
     this.conclusion = null;
@@ -91,12 +92,14 @@ export class BenchRuntime {
   setControl(path, value) {
     setPath(this.state, path, value);
     this.sim.sanitize(this.state);
+    if (!this.running) this.dirtyWhilePaused = true;
     this.emit('control');
   }
 
   /** 热点回调改完 ops 后调用 */
   touched() {
     this.sim.sanitize(this.state);
+    if (!this.running) this.dirtyWhilePaused = true;
     this.emit('ops');
   }
 
@@ -115,6 +118,7 @@ export class BenchRuntime {
 
   setRunning(v) {
     this.running = !!v;
+    if (this.running) this.dirtyWhilePaused = false;   // 恢复运行后状态会重新跟上
     this.emit('run');
   }
 
@@ -132,6 +136,7 @@ export class BenchRuntime {
   reset() {
     this.sim.reset(this.state);
     this.sim.sanitize(this.state);
+    if (!this.running) this.dirtyWhilePaused = true;
     this.emit('reset');
   }
 
@@ -229,7 +234,17 @@ export class BenchRuntime {
     if (d.ops && typeof d.ops === 'object' && !Array.isArray(d.ops)) mergeChecked(this.state.ops, d.ops);
     if (Array.isArray(d.rows)) {
       const keys = this.bench.table.columns.map((c) => c.key);
-      this.rows = d.rows.filter((r) => r && typeof r === 'object' && keys.every((k) => typeof r[k] === 'string' || isNum(r[k]))).slice(-MAX_ROWS);
+      const ok = (v) => typeof v === 'string' || isNum(v);
+      const complete = this.bench.table.fill;                       // 可选：给旧存档补上后来才有的列
+      this.rows = d.rows
+        .filter((r) => r && typeof r === 'object' && !Array.isArray(r) && keys.every((k) => r[k] === undefined || ok(r[k])))
+        .map((r) => {
+          const row = { ...r };
+          if (complete && keys.some((k) => row[k] === undefined)) complete(row);   // 缺列的旧行：先补，补不上再按严格规则丢掉
+          return row;
+        })
+        .filter((r) => keys.every((k) => ok(r[k])))
+        .slice(-MAX_ROWS);
     }
     if (Array.isArray(d.steps)) this.steps = d.steps.map((v) => !!v);
     if (typeof d.noise === 'boolean') this.noise = d.noise;

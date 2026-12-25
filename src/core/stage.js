@@ -8,13 +8,15 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 export const BG_COLOR = 0x0b0c0e;
+const MAX_PIXELS = 2.6e6;      // 渲染像素上限：后期管线的 HDR 目标 + 辉光的各级缓冲都按它分配，超出就降低像素比
 
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {{pixelRatio?:number, post?:boolean}} o
  */
 export function createStage(canvas, { pixelRatio = Math.min(window.devicePixelRatio || 1, 2), post = true } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  // 走后期管线时画布自己的多重采样是白费的（合成器的渲染目标自带 4× MSAA），只在不后期时开
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !post, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(pixelRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -61,11 +63,15 @@ export function createStage(canvas, { pixelRatio = Math.min(window.devicePixelRa
   const stage = {
     renderer, scene, camera, controls, composer, bloom,
     usePost: post,
+    basePixelRatio: pixelRatio,     // 构造时的像素比；setSize 按像素上限在它之下浮动
     width: 1, height: 1,
 
     setSize(w, h) {
       stage.width = w;
       stage.height = h;
+      const pr = Math.min(stage.basePixelRatio, Math.sqrt(MAX_PIXELS / (w * h)));
+      renderer.setPixelRatio(pr);
+      composer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       composer.setSize(w, h);
       camera.aspect = w / h;
@@ -99,7 +105,7 @@ export function createStage(canvas, { pixelRatio = Math.min(window.devicePixelRa
       const e = (el * Math.PI) / 180;
       cam.position.set(c.x + dist * Math.cos(e) * Math.sin(a), c.y + dist * Math.sin(e), c.z + dist * Math.cos(e) * Math.cos(a));
       cam.lookAt(c);
-      const prev = { w: stage.width, h: stage.height, pr: renderer.getPixelRatio() };
+      const prev = { w: stage.width, h: stage.height, pr: renderer.getPixelRatio(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
       renderer.setPixelRatio(1);
       renderer.setSize(w, h, false);
       renderer.setClearColor(0x000000, 0);
@@ -108,6 +114,7 @@ export function createStage(canvas, { pixelRatio = Math.min(window.devicePixelRa
       sc.remove(object);
       renderer.setPixelRatio(prev.pr);
       renderer.setSize(prev.w, prev.h, false);
+      renderer.setClearColor(prev.clear, prev.alpha);   // 透明底只用于这张缩略图：主画面的清屏色与不透明度要还原
       return url;
     },
   };

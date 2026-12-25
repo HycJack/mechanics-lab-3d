@@ -149,8 +149,10 @@ const app = {
 
   record() {
     if (!app.runtime) return;
-    app.runtime.record();
-    ui.toast(`已记录第 ${app.runtime.rows.length} 组数据。`);
+    const { dropped } = app.runtime.record();
+    // 满 200 组后最旧的一组被挤掉了：只说这一句（它已经说明这一行记进去了）
+    if (dropped) ui.toast('已达 200 组上限，最早的一组已被移除。', 'warn');
+    else ui.toast(`已记录第 ${app.runtime.rows.length} 组数据。`);
   },
 
   reset() {
@@ -173,7 +175,13 @@ const app = {
   },
 
   toggleNoise() {
-    if (app.runtime) app.runtime.setNoise(!app.runtime.noise);
+    if (!app.runtime) return;
+    app.runtime.setNoise(!app.runtime.noise);
+    // 刚打开时，试验台可以说明这个开关在当前状态下看不出区别（可选项）
+    if (app.runtime.noise) {
+      const note = app.bench?.noiseNote?.(app.runtime.state);
+      if (typeof note === 'string' && note) ui.toast(note);
+    }
   },
 
   /** 触发浏览器下载 */
@@ -218,6 +226,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (!app.runtime || ui.anyModalOpen) return;
   if (k === ' ') {
+    // 焦点在按钮 / 链接上时空格归那个控件自己（浏览器会把它当成一次点击），全局快捷键不抢
+    if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a')) return;
     if (e.repeat) return;      // 按住空格不反复切换开始 / 暂停
     e.preventDefault();
     app.toggleRun();

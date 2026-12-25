@@ -21,7 +21,7 @@
     <div class="cards" id="cards-junior"></div>
     <h2><span>高中</span><em>SENIOR HIGH</em></h2>
     <div class="cards" id="cards-senior"></div>
-    <footer class="home-foot">第一期开放：探究杠杆的平衡条件。其余实验敬请期待。</footer>
+    <footer class="home-foot"><span>第一期开放：探究杠杆的平衡条件。其余实验敬请期待。</span><button class="link-btn" id="home-clear-save" type="button">清除本机存档</button></footer>
   </section>
 
   <!-- 试验台 -->
@@ -30,6 +30,7 @@
       <button class="btn ghost" id="btn-back" title="返回实验列表">‹ 返回</button>
       <div class="title"><h1 id="lab-title"></h1><span class="tag" id="lab-grade"></span><span class="status-chip" id="lab-status" hidden></span></div>
       <div class="spacer"></div>
+      <span class="record-hint" id="record-hint"></span>
       <button class="btn" id="btn-record" title="把当前读数记入数据表">记录</button>
       <button class="btn ghost" id="btn-data" title="查看数据表与图线">数据<em class="badge" id="data-count" hidden>0</em></button>
       <button class="btn ghost" id="btn-reset" title="把器材恢复原状（不清空数据）">重置</button>
@@ -65,7 +66,6 @@
 
     <div class="labels" id="labels" aria-hidden="true"></div>
     <div class="tip" id="tip" role="tooltip"></div>
-    <div class="toasts" id="toasts" aria-live="polite"></div>
 
     <div class="modal" id="data" hidden>
       <div class="modal-card data-card panel" role="dialog" aria-modal="true" aria-labelledby="data-title">
@@ -74,6 +74,7 @@
         <p class="modal-hint" id="data-hint"></p>
         <div class="data-actions">
           <button class="btn" id="data-record">记录一次</button>
+          <span class="record-hint" id="data-record-hint"></span>
           <button class="btn ghost" id="data-export">导出 CSV</button>
           <button class="btn ghost danger-text" id="data-clear">清空数据</button>
         </div>
@@ -99,7 +100,7 @@
             <h3>做实验</h3>
             <ul>
               <li><b>直接操作器材</b>：鼠标移到器材上会出提示。拖动平衡螺母、钩码；单击挂孔增减钩码；按住尺面上下拖动是"轻推"。</li>
-              <li><b>右侧面板</b>：调节项与 3D 操作等价；读数实时刷新。</li>
+              <li><b>右侧面板</b>：钩码个数、挂孔位置、测力计开关与作用点、g 都能在这里调，读数实时刷新。<b>平衡螺母、轻推、拖动测力计拉环</b>只能在 3D 里做。</li>
               <li><b>记录</b>：点顶栏「记录」把当前读数记入数据表；「数据」里看表格和图线，可导出 CSV。</li>
               <li><b>得出结论</b>：数据够了以后点右侧的「得出结论」。</li>
               <li><b>读数误差</b>：底栏开关。打开时读数带一个分度以内的误差，更接近真实测量。钩码的重和力臂是计算值，不受影响；用弹簧测力计时才看得出区别。</li>
@@ -118,6 +119,9 @@
       </div>
     </div>
   </div>
+
+  <!-- 提示条放在 #lab 之外：回到首页后弹出的提示（例如"试验台加载失败"）也看得见 -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <div class="loading" id="loading">
     <div class="loading-box">

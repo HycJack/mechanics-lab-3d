@@ -26,6 +26,7 @@ const check = (name, cond, detail = '') => {
 };
 try {
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(180000);   // 切到触屏（hasTouch 变化）时 Puppeteer 会隐式重载页面；软件渲染慢，30 s 的默认导航超时不够
   await page.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
   page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); console.log('[console.error]', m.text()); } });

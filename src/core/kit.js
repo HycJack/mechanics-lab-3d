@@ -49,8 +49,10 @@ export function prismGeometry(outline, h, { fillet = 0.08, filletSegments = 4, c
   const n = outline.length;
   const rings = [{ inset: 0, y: 0, nh: 1, ny: 0 }];
   if (fillet > 0) {
+    // 圆角环从"侧壁顶"排到"顶面边"：k = 0 时贴着侧壁（inset 0、法线水平），k = filletSegments 时收到顶面（inset = fillet、法线朝上）。
+    // 这样侧壁是直的、圆角条与侧壁同向朝外、顶面正好接在圆角内沿上
     for (let k = 0; k <= filletSegments; k++) {
-      const th = ((k / filletSegments) * Math.PI) / 2;
+      const th = ((1 - k / filletSegments) * Math.PI) / 2;
       rings.push({ inset: fillet * (1 - Math.sin(th)), y: h - fillet + fillet * Math.cos(th), nh: Math.sin(th), ny: Math.cos(th) });
     }
   } else {

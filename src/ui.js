@@ -3,6 +3,7 @@ import { BENCHES } from './benches/index.js';
 import { BenchRuntime } from './core/runtime.js';
 import { disposeTree } from './core/kit.js';
 import { linearFit, drawChart } from './core/chart.js';
+import { clearSave } from './core/store.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const el = (tag, cls, html) => {
@@ -11,6 +12,38 @@ const el = (tag, cls, html) => {
   if (html !== undefined) e.innerHTML = html;
   return e;
 };
+/** 文字一律走 textContent：内容可能来自存档（表格单元格），不能当 HTML 解析 */
+const txt = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.textContent = text;
+  return e;
+};
+/**
+ * 两步确认按钮：第一次点把文案换成 armed，3 秒内再点一次才执行 onConfirm；
+ * 刚武装的 600 ms 内的点击不算数（双击的第二下），超时自动恢复 idle。
+ * 返回 { armed, disarm }：期间做了别的操作就调用 disarm() 作废这次确认。
+ */
+function twoStep(btn, { idle, armed, onConfirm }) {
+  let timer = 0;
+  let armedAt = 0;
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = 0;
+    btn.textContent = idle;
+  };
+  btn.addEventListener('click', () => {
+    if (!timer) {
+      btn.textContent = armed;
+      armedAt = performance.now();
+      timer = setTimeout(disarm, 3000);
+    } else if (performance.now() - armedAt >= 600) {
+      disarm();
+      onConfirm();
+    }
+  });
+  return { get armed() { return timer !== 0; }, disarm };
+}
 
 export class UI {
   constructor({ stage, app }) {
@@ -21,7 +54,6 @@ export class UI {
     this.view = null;
     this.tags = new Map();
     this.liveTimer = 0;
-    this.clearTimer = 0;
     this.home = $('#home');
     this.lab = $('#lab');
     this.labelsBox = $('#labels');
@@ -56,16 +88,23 @@ export class UI {
     $('#data-record').addEventListener('click', () => this.app.record());
     $('#data-export').addEventListener('click', () => this.exportCSV());
     // 清空数据分两步：第一次点只把按钮换成"再点一次确认清空"，3 秒内再点一次才真的清空；
-    // 超时、开关弹窗、任何别的操作都会取消（见 _cancelClear）
-    $('#data-clear').addEventListener('click', () => {
-      if (this.clearTimer) {
-        this._cancelClear();
+    // 双击的第二下（武装后 600 ms 内）不算数；超时、开关弹窗、任何别的操作都会取消（见 _cancelClear）
+    this.clearStep = twoStep($('#data-clear'), {
+      idle: '清空数据',
+      armed: '再点一次确认清空',
+      onConfirm: () => {
         if (this.runtime) this.runtime.clearRows();
         this.toast('实验数据已清空。');
-        return;
-      }
-      $('#data-clear').textContent = '再点一次确认清空';
-      this.clearTimer = setTimeout(() => this._cancelClear(), 3000);
+      },
+    });
+    // 首页页脚：共用机器上的存档一键清掉（同样两步确认）
+    this.saveStep = twoStep($('#home-clear-save'), {
+      idle: '清除本机存档',
+      armed: '再点一次确认清除',
+      onConfirm: () => {
+        for (const b of BENCHES) clearSave(b.id);
+        this.toast('已清除本机存档。');
+      },
     });
   }
 
@@ -73,6 +112,7 @@ export class UI {
 
   showHome() {
     this.bench = this.runtime = this.view = null;
+    this.saveStep.disarm();   // 上一页留下的"再点一次确认清除"不算数
     this.lab.hidden = true;
     this.home.hidden = false;
     this._clearTags();
@@ -121,6 +161,7 @@ export class UI {
     this.runtime = runtime;
     this.view = view;
     this._cancelClear();   // 换了试验台：上一个试验台的清空确认不算数
+    this.saveStep.disarm();
     this.home.hidden = true;
     this.lab.hidden = false;
     $('#lab-title').textContent = bench.name;
@@ -136,7 +177,7 @@ export class UI {
 
   /** 运行时每次发事件都会调用 */
   onRuntime() {
-    if (this.clearTimer) this._cancelClear();   // 确认期间做了别的操作（记录、调器材……）：这次清空作废
+    if (this.clearStep.armed) this._cancelClear();   // 确认期间做了别的操作（记录、调器材……）：这次清空作废
     const n = this.runtime ? this.runtime.rows.length : 0;
     const badge = $('#data-count');
     badge.hidden = n === 0;
@@ -184,12 +225,31 @@ export class UI {
     this._cancelClear();   // Esc 关弹窗同样算"别的操作"
   }
 
-  toast(text, kind = '') {
+  /**
+   * 顶部提示。opts.action = { label, onClick } 时带一个动作按钮（点了就执行并收起这条提示）；opts.duration 是停留毫秒数。
+   */
+  toast(text, kind = '', { action = null, duration = 2800 } = {}) {
     const t = el('div', `toast ${kind}`);
-    t.textContent = text;
+    t.appendChild(document.createTextNode(text));
+    let outTimer = 0;
+    let killTimer = 0;
+    const dismiss = () => {
+      clearTimeout(outTimer);
+      clearTimeout(killTimer);
+      t.remove();
+    };
+    if (action) {
+      const b = txt('button', 'toast-action', action.label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        dismiss();
+        action.onClick();
+      });
+      t.appendChild(b);
+    }
     this.toasts.appendChild(t);
-    setTimeout(() => t.classList.add('out'), 2400);
-    setTimeout(() => t.remove(), 2800);
+    outTimer = setTimeout(() => t.classList.add('out'), duration - 400);
+    killTimer = setTimeout(() => t.remove(), duration);
   }
 
   // ───────────── 3D 浮标 ─────────────
@@ -316,6 +376,8 @@ export class UI {
       box.appendChild(row);
       this.controlEls.push({ c, input, row });
     }
+    // 可选：只在 3D 里才有的操作，在这里说明（面板没有对应控件）
+    if (this.bench.controlHint) box.appendChild(txt('p', 'muted control-hint', this.bench.controlHint));
     this.syncControls();
   }
 
@@ -364,7 +426,7 @@ export class UI {
     // 内核出现非有限值：状态格改报「数值异常」，每次故障只提示一次（内核此时保持上一状态）
     // 只看真正存在的字段：以后没有 theta / omega 的试验台不该一直报「数值异常」
     const dyn = this.runtime.state.dyn || {};
-    const fault = [dyn.theta, dyn.omega].some((v) => v !== undefined && !Number.isFinite(v));
+    const fault = !!dyn.fault || [dyn.theta, dyn.omega].some((v) => v !== undefined && !Number.isFinite(v));
     if (fault && !this.faultShown) this.toast('数值异常，已保持上一状态；点「重置」恢复。', 'warn');
     this.faultShown = fault;
     list.forEach((r, i) => {
@@ -389,15 +451,21 @@ export class UI {
       chip.hidden = false;
     }
 
-    // 杠杆还在摆动时不让记录：这时记下的状态既不是平衡也不是不平衡
-    const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';
-    // 测力计超过量程时也不让记录：读数被封顶在 5 N，不是真实的拉力
-    const over = list.some((r) => r.key === 'over');
+    // 记录被挡住时只给一个原因（最要紧的那个），并写在按钮旁边：
+    // 禁用的按钮在 Chrome 与触屏上不显示 title，学生看不到为什么点不了
+    const swinging = list.find((r) => r.key === 'status')?.text === '摆动中';   // 摆动中记下的状态既不是平衡也不是不平衡
+    const over = list.some((r) => r.key === 'over');                          // 超过量程：读数封顶在 5 N，不是真实的拉力
+    const paused = !this.runtime.running && this.runtime.dirtyWhilePaused;   // 暂停时改过器材：杠杆没在走，状态可能"看着平衡"
+    const reason = fault ? '数值异常' : paused ? '已暂停，器材有改动' : over ? '超过量程' : swinging ? '摆动中' : '';
     const rec = $('#btn-record');
     const rec2 = $('#data-record');
-    rec.disabled = rec2.disabled = swinging || over;
+    rec.disabled = rec2.disabled = reason !== '';
     rec.title = swinging ? '杠杆还在摆动，等它停下来再记录' : over ? '测力计超过量程，不能记录' : '把当前读数记入数据表';
     rec2.title = swinging ? '杠杆还在摆动，等它停下来再记录' : over ? '测力计超过量程，不能记录' : '记录一次';
+    for (const id of ['#record-hint', '#data-record-hint']) {
+      const hint = $(id);
+      if (hint && hint.textContent !== reason) hint.textContent = reason;
+    }
   }
 
   renderConclusion() {
@@ -405,7 +473,7 @@ export class UI {
     if (!p || !this.runtime) return;
     const c = this.runtime.conclusion;
     p.className = `conclusion ${c ? (c.ok ? 'ok' : 'fail') : ''}`;
-    p.textContent = c ? c.text : '记录几组数据后点上面的按钮。';
+    p.textContent = c ? c.text : this.runtime.stale ? '数据有变化，请重新点「得出结论」。' : '记录几组数据后点上面的按钮。';
   }
 
   // ───────────── 数据弹窗 ─────────────
@@ -419,10 +487,14 @@ export class UI {
 
   /** 收回"再点一次确认清空"：按钮恢复原样，计时器清掉 */
   _cancelClear() {
-    clearTimeout(this.clearTimer);
-    this.clearTimer = 0;
-    const b = $('#data-clear');
-    if (b) b.textContent = '清空数据';
+    this.clearStep.disarm();
+  }
+
+  /** 删一行，并给 5 秒撤销 */
+  _deleteRow(i) {
+    if (!this.runtime) return;
+    this.runtime.removeRow(i);
+    this.toast(`已删除第 ${i + 1} 组数据`, '', { action: { label: '撤销', onClick: () => this.runtime?.restoreRow() }, duration: 5000 });
   }
 
   _renderData() {
@@ -432,9 +504,9 @@ export class UI {
     const thead = $('#data-thead');
     thead.innerHTML = '';
     const hr = el('tr');
-    hr.appendChild(el('th', '', '#'));
-    for (const c of cols) hr.appendChild(el('th', '', c.unit ? `${c.label} / ${c.unit}` : c.label));
-    hr.appendChild(el('th', '', ''));
+    hr.appendChild(txt('th', '', '#'));
+    for (const c of cols) hr.appendChild(txt('th', '', c.unit ? `${c.label} / ${c.unit}` : c.label));
+    hr.appendChild(txt('th', '', ''));
     thead.appendChild(hr);
 
     const tbody = $('#data-tbody');
@@ -447,18 +519,21 @@ export class UI {
       tr.appendChild(td);
       tbody.appendChild(tr);
     }
+    // 单元格文字一律 textContent（存档里可能是任意字符串）；列声明了 blank(row) 的写「—」，与 CSV 同一个谓词
+    const cell = (c, r) => {
+      if (c.blank?.(r)) return '—';
+      const v = r[c.key];
+      return typeof v === 'number' ? v.toFixed(c.digits ?? 2) : String(v ?? '');
+    };
     runtime.rows.forEach((r, i) => {
       const tr = el('tr');
-      tr.appendChild(el('td', '', String(i + 1)));
-      for (const c of cols) {
-        const v = r[c.key];
-        tr.appendChild(el('td', c.key === 'status' && v !== '平衡' ? 'warn' : '', typeof v === 'number' ? v.toFixed(c.digits ?? 2) : String(v ?? '')));
-      }
+      tr.appendChild(txt('td', '', String(i + 1)));
+      for (const c of cols) tr.appendChild(txt('td', c.key === 'status' && r[c.key] !== '平衡' ? 'warn' : '', cell(c, r)));
       const td = el('td');
       const x = el('button', 'row-del', '×');
       x.type = 'button';
       x.title = '删除这一行';
-      x.addEventListener('click', () => runtime.removeRow(i));
+      x.addEventListener('click', () => this._deleteRow(i));
       td.appendChild(x);
       tr.appendChild(td);
       tbody.appendChild(tr);
