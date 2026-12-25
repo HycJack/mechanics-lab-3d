@@ -179,6 +179,28 @@ test('图表数据：只取平衡的组', () => {
   assert.deepEqual(rt.chartPoints(bench.charts[0]), [{ x: 10, y: 10 }]);
 });
 
+test('图表过滤：filter 的第二个参数是当前 state；只写一个参数的 filter 照常工作', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.setControl('ops.nutL', -1.5);
+  rt.setControl('ops.nutR', -1.5);
+  rt.setControl('ops.left.n', 2); rt.setControl('ops.left.pos', 10);
+  rt.setControl('ops.right.n', 1); rt.setControl('ops.right.pos', 20);
+  settle(rt);
+  rt.record();                                          // 平衡
+  rt.setControl('ops.left.n', 4);                       // 4×10 ≠ 1×20 → 不平衡
+  settle(rt);
+  rt.record();
+  assert.deepEqual(rt.chartPoints(bench.charts[0]), [{ x: 10, y: 10 }]);   // 杠杆的 filter 只看行：一个参数照常工作
+
+  const seen = [];
+  const chart = { x: 'M2', y: 'M1', filter: (r, s) => { seen.push(s); return r.status === '平衡' && s.ops.left.n === 2; } };
+  assert.deepEqual(rt.chartPoints(chart), []);           // 当前左侧 4 个钩码：平衡的那一行也不画
+  rt.setControl('ops.left.n', 2);
+  assert.deepEqual(rt.chartPoints(chart), [{ x: 10, y: 10 }]);
+  assert.equal(seen.length, 4);                         // 每行调用一次
+  assert.ok(seen.every((s) => s === rt.state), '第二个参数是运行时当前的 state');
+});
+
 test('存档往返：参数、操作、记录、步骤、误差开关', () => {
   const a = new BenchRuntime(bench);
   a.setControl('params.g', 9.8);
@@ -401,4 +423,34 @@ test('恢复存档会作废已有的结论与可撤销行', () => {
   assert.equal(rt.conclusion, null);
   assert.equal(rt.lastRemoved, null);
   assert.equal(rt.restoreRow(), false);
+});
+
+test('存档恢复：末尾调用 bench.restore?.(state)；没有这个钩子的试验台照常恢复', () => {
+  const seen = [];
+  const hookBench = {
+    ...bench,
+    id: 'restore-hook-test',
+    restore: (s) => { seen.push({ state: s, n: s.ops.left.n, hx: s.ops.scale.hx }); s.ops.scale.hx = 25; },   // 把拉环放回原处
+  };
+  const rt = new BenchRuntime(hookBench, { save: false });
+  assert.equal(seen.length, 0);                         // 没有存档：不调用
+  rt.setControl('ops.left.n', 3);
+  rt.restore({ ops: { left: { n: 2 }, scale: { hx: 30, hy: 20 } } });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].state, rt.state);                // 传的是运行时自己的 state
+  assert.equal(seen[0].n, 2);                           // 存档先合并……
+  assert.equal(seen[0].hx, 30);
+  assert.equal(rt.getControl('ops.scale.hx'), 25);      // ……钩子再整理位置
+
+  writeSave('restore-hook-test', { ops: { left: { n: 3 }, scale: { hx: 30, hy: 20 } } });
+  const rt2 = new BenchRuntime(hookBench);              // 构造时从存档恢复：走同一个钩子
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].n, 3);
+  assert.equal(rt2.getControl('ops.scale.hx'), 25);
+  clearSave('restore-hook-test');
+
+  assert.equal(bench.restore, undefined);               // 杠杆没有这个钩子：照常恢复，不抛错
+  const leverRt = new BenchRuntime(bench, { save: false });
+  assert.doesNotThrow(() => leverRt.restore({ ops: { left: { n: 2 } } }));
+  assert.equal(leverRt.getControl('ops.left.n'), 2);
 });

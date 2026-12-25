@@ -195,9 +195,9 @@ export class BenchRuntime {
     this.emit('steps');
   }
 
-  /** 某张图的散点：{ x, y }[]，按 chart.filter 过滤 */
+  /** 某张图的散点：{ x, y }[]，按 chart.filter 过滤。filter 可以写成 filter(row, state)，第二个参数是当前 state */
   chartPoints(chart) {
-    const rows = chart.filter ? this.rows.filter(chart.filter) : this.rows;
+    const rows = chart.filter ? this.rows.filter((r) => chart.filter(r, this.state)) : this.rows;
     return rows.filter((r) => isNum(r[chart.x]) && isNum(r[chart.y])).map((r) => ({ x: r[chart.x], y: r[chart.y] }));
   }
 
@@ -228,7 +228,7 @@ export class BenchRuntime {
     return { v: 1, params: clone(this.state.params), ops: clone(this.state.ops), rows: clone(this.rows), steps: [...this.steps], noise: this.noise };
   }
 
-  /** 恢复存档；任何一段不合法就忽略那一段，不抛错 */
+  /** 恢复存档；任何一段不合法就忽略那一段，不抛错。末尾调用可选的 bench.restore(state) 整理位置相关的 ops */
   restore(d) {
     if (!d || typeof d !== 'object') return;
     if (d.params && typeof d.params === 'object' && !Array.isArray(d.params)) mergeChecked(this.state.params, d.params);
@@ -253,6 +253,7 @@ export class BenchRuntime {
     this.stale = false;
     this.conclusion = null;          // 行集合换了：旧结论与旧的可撤销行都不再成立
     this.lastRemoved = null;
+    this.bench.restore?.(this.state);   // 可选钩子：第一期的试验台没有这个字段
   }
 
   persistSoon() {
