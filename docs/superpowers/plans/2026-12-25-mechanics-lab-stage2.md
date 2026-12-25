@@ -168,7 +168,7 @@
 
 **Files:**
 - Create: `src/benches/friction.js`、`tools/test-friction.mjs`
-- Modify: `src/benches/index.js`（`friction` 一项加 `module`、`ready: true`）
+- Modify: `src/benches/index.js`（`friction` 一项加 `module`、`ready: true`）、`src/styles.css`（`.conclusion` 加 `white-space: pre-line`）、`src/ui.js`（10 Hz 刷新时顺带 `syncControls()`）
 
 **Interfaces:**
 - bench 模块（契约见第一期 §4.1 + 第二期 §3）：`id: 'friction'`，`camera: { pos: [0, 34, 118], target: [0, 6, 0] }`，`fitWidth: 96`，`sim`、`controls`、`controlHint`、`build`、`table`、`charts`、`conclude`、`recordGate`、`restore`。
@@ -183,8 +183,10 @@
 - `build(ctx)`：木板沿世界 X 摆放（左端 x = −40 cm，板面朝上）；**木块的原点在 `dyn.x·100 − 40 − block.userData.hookLocal.x`**（`dyn.x` 是木块挂钩的位置，不是木块中心；`hookLocal.x` = 4.81 cm，读实时值）；钩码**侧躺**在木块顶面（复用 `hook-weight.js`，钩子朝 −x，`rotation.z = +π/2`）：每只的模型原点放在木块局部 x = −1.72（钩码沿轴向占 [−0.27, 3.71]，这样它的中点落在木块中央）、y = `topY + WEIGHT.r`；平放时每层两只（z = ±1.05），侧放时每层一只（z = 0，第二层再高 2·WEIGHT.r）；竖着叠放会把上面一只压进木块里，不要那样做；弹簧测力计（复用 `spring-scale.js`）的挂钩挂在木块挂钩上、筒身指向拉环（+x），`setExtension(dyn.F)`；拉环处一个看不见的圆片（r = 1.4 cm）作拖拽热点。
 - 热点（规格 4.2）：木块拖动（`plane: 'xz'`，调用 `sim.place(s, x0 + delta.x / 100)`，抓取相对）；木块单击（平放 ↔ 侧放）；木块右键 / Shift+单击（放回起点）；钩码单击（0→1→…→4→0 循环）、右键 / Shift+单击（减一）；拉环拖动（`plane: 'xz'`，写 `ops.hand`）；铺垫单击（切换接触面）。
 - `sync(state)`：木块位置与朝向、钩码数量与叠放、测力计位置 / 朝向 / 伸长、拉环位置；`labels(state)`：F 浮标贴在测力计旁、N 浮标贴在木块上方、速度浮标；`setAnnotations(on)`。
-- `recordGate(state)`：状态不是 `匀速` 时返回原因（`摆动中` 之类用状态文本），否则 `null`。
+- `recordGate(state)`：`sim.status(state)` 不是 `匀速` 时返回原因（`还没有匀速：${status}`；`已到终点` 时返回 `木块已到终点，把它拖回起点再测`）；其中慢档 + 毛巾 + 3 个以上钩码（`ops.motor.speed === 2 && ops.surface === 'towel' && ops.n >= 3`）木块会黏滑、永远到不了匀速，这一条返回 `慢档 + 毛巾 + 3 个以上钩码：木块走走停停（黏滑），示数不稳，换中档再记录`；否则 `null`。
+- `controlHint`：`平放 / 侧放：单击木块；放回起点：把木块拖回去。慢档 + 毛巾 + 3 个以上钩码时木块会时走时停（真实的粘滑现象），换中档或快档。`
 - `restore(state)`：`sim` 的同名函数。
+- 两处框架小改：结论文字是三行用 `\n` 连起来的，`.conclusion` 要 `white-space: pre-line`；内核在 `step` 里关掉电机时不发运行时事件，面板开关要在 10 Hz 刷新里跟上——在 `_updateReadouts()` 里调一次 `syncControls()`，并确认它不会打断正在操作的控件。
 
 **Steps:**
 - [ ] 写 `src/benches/friction.js`；注册。
