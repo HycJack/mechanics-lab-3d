@@ -41,9 +41,15 @@ export function linearFit(points, { origin = false } = {}) {
   const n = points.length;
   if (n < 2) return null;
   let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+  let xLo = Infinity, xHi = -Infinity;
   for (const { x, y } of points) {
     sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y;
+    xLo = Math.min(xLo, x);
+    xHi = Math.max(xHi, x);
   }
+  // 横坐标全相同：斜率没有定义。用 max === min 判，而不是用 n·sxx − sx² 是否恰好为 0——
+  // 浮点求和的舍入会让后者在 28.52 这样的横坐标上给出 1e-12 量级的"非零"分母，算出毫无意义的斜率
+  if (xHi === xLo) return null;
   let k, b = 0;
   if (origin) {
     if (sxx === 0) return null;
@@ -147,7 +153,7 @@ export function drawChart(canvas, { points = [], fit = null, origin = false, xLa
     ctx.stroke();
   }
 
-  // 拟合线（只画在图框内）+ 右上角的方程与 R²
+  // 拟合线（只画在图框内）+ 图框左上角的方程与 R²
   if (fit) {
     ctx.save();
     ctx.beginPath();
@@ -160,13 +166,14 @@ export function drawChart(canvas, { points = [], fit = null, origin = false, xLa
     ctx.lineTo(X(xMax), Y(fit.k * xMax + fit.b));
     ctx.stroke();
     ctx.restore();
+    // 方程靠左上：过原点的拟合线从左下走到右上，右上角正是线经过的地方，方程写在那里会被自己的线划掉
     ctx.fillStyle = 'rgba(233,230,223,0.85)';
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const eq = origin
       ? `y = ${sig3(fit.k)}x`
       : `y = ${sig3(fit.k)}x ${fit.b < 0 ? '−' : '+'} ${sig3(Math.abs(fit.b))}`;
-    ctx.fillText(`${eq}  R² = ${fit.r2.toFixed(3)}`, L + pw - 8, T + 6);
+    ctx.fillText(`${eq}  R² = ${fit.r2.toFixed(3)}`, L + 8, T + 6);
   }
 
   // 数据点（按记录顺序散点，不连线，避免把不同测量条件误读为连续函数）

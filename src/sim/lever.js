@@ -42,9 +42,9 @@ export function createState() {
       nutL: 0, nutR: 0,
       left: { n: 0, pos: 10 },
       right: { n: 0, pos: 10 },
-      scale: { on: false, pos: 15, hx: 15, hy: PIVOT_Y - D_HANG * 100 - 14, init: false },
+      scale: { on: false, pos: 15, hx: 15, hy: PIVOT_Y - D_HANG * 100 - 14, init: false, pos0: 15 },
     },
-    dyn: { theta: 0, omega: 0, held: false, still: 0 },
+    dyn: { theta: 0, omega: 0, held: false, still: 0, fault: false },
     t: 0,
   };
 }
@@ -62,22 +62,49 @@ export function sanitize(s) {
   const sc = o.scale;
   sc.on = !!sc.on;
   sc.pos = nearestHole(+sc.pos || HOLES[0]);
-  sc.hx = clamp(+sc.hx || 0, 0, 40);
-  sc.hy = clamp(+sc.hy || 0, 2, 30);
+  sc.hx = +sc.hx || 0;                                 // 存档可能写入非数字：先归一成数字，后面的几何约束才不会被字符串拼接污染
+  sc.hy = +sc.hy || 0;
   if (sc.on) {
     o.right.n = 0;
+    // 挂钩点（世界坐标，cm）：与 scaleForce 用同样的两个式子，θ 取当前偏角
+    const th = s.dyn.theta;
+    const hookX = (pos) => ((pos / 100) * Math.cos(th) + D_HANG * Math.sin(th)) * 100;
+    const hookY = (pos) => PIVOT_Y + ((pos / 100) * Math.sin(th) - D_HANG * Math.cos(th)) * 100;
+    const hx0 = hookX(sc.pos);
+    const hy0 = hookY(sc.pos);
     if (!sc.init) {                                  // 刚启用：拉环放在当前挂钩点正下方 14 cm（约 2 N）
-      const th = s.dyn.theta;
-      const xs = sc.pos / 100;
-      const px = xs * Math.cos(th) + D_HANG * Math.sin(th);
-      const py = xs * Math.sin(th) - D_HANG * Math.cos(th);
-      sc.hx = px * 100;
-      sc.hy = PIVOT_Y + py * 100 - 14;
+      sc.hx = hx0;
+      sc.hy = hy0 - 14;
       sc.init = true;
+      sc.pos0 = sc.pos;
+    } else {
+      // 换了挂孔：拉环跟着挂钩平移（两个位置都按当前 θ 算），拉力的方向与长度——也就是读数——不跳。
+      // pos0 缺失或不是数字（旧版本存档）时不挪，拉环留在原处
+      if (Number.isFinite(sc.pos0) && sc.pos0 !== sc.pos) {
+        sc.hx += hx0 - hookX(sc.pos0);
+        sc.hy += hy0 - hookY(sc.pos0);
+      }
+      sc.pos0 = sc.pos;
+    }
+    if (sc.hy > hy0) sc.hy = hy0;                    // 拉环不能高于挂钩：测力计不能穿过尺身或刀承
+    const dx = sc.hx - hx0;                          // 拉环到挂钩不能短于测力计原长：手不能"钻进"测力计里
+    const dy = sc.hy - hy0;
+    const d = Math.hypot(dx, dy);
+    if (d < L0_SCALE * 100) {
+      if (d > 1e-9) {                                // 沿原方向推到 12 cm
+        sc.hx = hx0 + (dx / d) * L0_SCALE * 100;
+        sc.hy = hy0 + (dy / d) * L0_SCALE * 100;
+      } else {                                       // 拉环就压在挂钩上：放到挂钩正下方 12 cm
+        sc.hx = hx0;
+        sc.hy = hy0 - L0_SCALE * 100;
+      }
     }
   } else {
     sc.init = false;
+    sc.pos0 = sc.pos;
   }
+  sc.hx = clamp(sc.hx, 0, 40);
+  sc.hy = clamp(sc.hy, 2, 30);
   return s;
 }
 
@@ -158,7 +185,7 @@ export function step(s, dt) {
   let th = theta + w * dt;
   if (th > THETA_MAX) { th = THETA_MAX; w = Math.min(w, 0); }
   else if (th < -THETA_MAX) { th = -THETA_MAX; w = Math.max(w, 0); }
-  if (!Number.isFinite(th) || !Number.isFinite(w)) return;   // 数值保护：保持上一状态
+  if (!Number.isFinite(th) || !Number.isFinite(w)) { s.dyn.fault = true; return; }   // 数值保护：保持上一状态，并亮出故障标志（面板据此提示）
   s.dyn.theta = th;
   s.dyn.omega = w;
   s.dyn.still = Math.abs(w) < OMEGA_EPS ? s.dyn.still + dt : 0;   // 连续静止的时长
@@ -180,12 +207,14 @@ export function readouts(s, noise = false) {
   const l1 = quantize(o.left.pos, 0.1, noise);
   const sf = scaleForce(s);
   const slack = !!sf && sf.F === 0;                      // 测力计松弛：没有拉力，也就没有力臂可言
+  const over = !!sf && sf.over;                          // 弹簧的实际拉力超过量程：读数被封顶在 5 N
   const F2 = sf ? quantize(sf.F, 0.1, noise) : o.right.n * M_WEIGHT * g;
   const l2 = sf ? quantize(sf.arm * 100, 0.1, noise) : quantize(o.right.pos, 0.1, noise);
   const list = [
     { key: 'F1', label: 'F₁', value: F1, unit: 'N', digits: 2 },
     { key: 'l1', label: 'l₁', value: l1, unit: 'cm', digits: 1 },
-    { key: 'F2', label: 'F₂', value: F2, unit: 'N', digits: 2 },
+    // 超量程时读作「> 5.0 N」：数值仍是被封顶的 5，记录行与 F₂l₂ 照常有数字可存可算
+    over ? { key: 'F2', label: 'F₂', value: F2, unit: 'N', digits: 2, text: '> 5.0 N' } : { key: 'F2', label: 'F₂', value: F2, unit: 'N', digits: 2 },
     // 松弛时面板显示「—」，数值仍给 0：记录行与 F₂l₂ 照常有数字可存可算
     slack ? { key: 'l2', label: 'l₂', value: 0, unit: 'cm', digits: 1, text: '—' } : { key: 'l2', label: 'l₂', value: l2, unit: 'cm', digits: 1 },
     { key: 'M1', label: 'F₁l₁', value: F1 * l1, unit: 'N·cm', digits: 2 },
@@ -193,7 +222,7 @@ export function readouts(s, noise = false) {
     { key: 'theta', label: '偏角', value: (s.dyn.theta * 180) / Math.PI, unit: '°', digits: 1 },
     { key: 'status', label: '状态', text: status(s) },
   ];
-  if (sf && sf.over) list.splice(list.length - 1, 0, { key: 'over', label: '量程', text: '超过量程' });
+  if (over) list.splice(list.length - 1, 0, { key: 'over', label: '量程', text: '超过量程' });
   return list;
 }
 
@@ -210,7 +239,13 @@ export function capture(s, noise = false) {
 export function conclude(rows) {
   // 调平后的空杠杆（F₁ = 0）不是证据：它只说明螺母调好了，没测任何一组力与力臂
   const balanced = rows.filter((r) => r.status === '平衡' && r.F1 > 0);
-  const tail = rows.length > balanced.length ? `另有 ${rows.length - balanced.length} 组不平衡，未计入。` : '';
+  const empty = rows.filter((r) => r.status === '平衡' && !(r.F1 > 0)).length;   // 表格里显示为「平衡」的空杠杆
+  const unbalanced = rows.length - balanced.length - empty;
+  // 表格里明明是「平衡」的行不能叫不平衡：两种被排除的行分开计数
+  const parts = [];
+  if (unbalanced > 0) parts.push(`${unbalanced} 组不平衡`);
+  if (empty > 0) parts.push(`${empty} 组空杠杆`);
+  const tail = parts.length ? `另有 ${parts.join('、')}，未计入。` : '';
   if (balanced.length < 3) return { ok: false, text: `平衡的数据不足 3 组，还不能得出结论。${tail}` };
   const fs = new Set(balanced.map((r) => r.F1));
   const ls = new Set(balanced.map((r) => r.l1));

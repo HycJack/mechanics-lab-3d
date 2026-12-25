@@ -21,6 +21,8 @@ export class Pointer {
    *   hotspots 由实验的 build() 通过 ctx.hotspot() 注册：
    *   { object, kind: 'click'|'drag', label, plane?: 'view'|'xy'|'xz', priority?,
    *     onClick?(state, ev), onDrag?(state, { point, delta, first }), onEnd?(state) }
+   *   拖拽热点：按下时不回调；移动超过 CLICK_SLOP 的第一次移动才调 onDrag（first = true，delta 是从按下点算起的累计位移），
+   *   之后每次移动 first = false；松手或取消时调 onEnd（轻点一下不拖拽，也照样收尾）。
    *   onTouch：每次点击或拖拽回调之后调用（运行时据此 sanitize 并通知界面）
    */
   constructor({ stage, hotspots, state, tip, onTouch }) {
@@ -106,13 +108,10 @@ export class Pointer {
     if (!hit) return;
     this.wasEnabled = this.controls.enabled;
     this.controls.enabled = false;
-    this.down = { hs: hit.hs, grab: hit.point, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ev: { shiftKey: e.shiftKey, button: e.button } };
+    this.down = { hs: hit.hs, grab: hit.point, x: e.clientX, y: e.clientY, moved: false, dragging: false, id: e.pointerId, ev: { shiftKey: e.shiftKey, button: e.button } };
     this.canvas.style.cursor = hit.hs.kind === 'click' ? 'pointer' : 'grabbing';
     this._showTip('', 0, 0);
-    if (hit.hs.kind === 'drag') {
-      hit.hs.onDrag?.(this.state, { point: hit.point.clone(), delta: new THREE.Vector3(), first: true });
-      this.onTouch();
-    }
+    // 拖拽热点按下时不回调：移动超过 CLICK_SLOP 才算拖拽（见 onMove），否则轻点一下就会改动状态
   };
 
   onMove = (e) => {
@@ -126,7 +125,10 @@ export class Pointer {
     if (!d.moved || d.hs.kind !== 'drag') return;
     const p = this._planePoint(e, d.hs.plane || 'view', d.grab, new THREE.Vector3());
     if (!p) return;
-    d.hs.onDrag?.(this.state, { point: p.clone(), delta: p.clone().sub(d.grab), first: false });
+    // 第一次真正拖动时 first = true，位移是从按下点算起的累计量；之后都是 false
+    const first = !d.dragging;
+    d.dragging = true;
+    d.hs.onDrag?.(this.state, { point: p.clone(), delta: p.clone().sub(d.grab), first });
     this.onTouch();
   };
 

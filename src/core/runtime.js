@@ -17,7 +17,13 @@ function mergeChecked(target, src) {
   for (const [k, v] of Object.entries(src)) {
     if (!(k in target)) continue;
     const t = target[k];
-    if (t && typeof t === 'object' && !Array.isArray(t)) {
+    if (Array.isArray(t)) {
+      // 数组：逐个元素按值拷贝，只收下类型与目标首元素一致的（目标为空时收 number / boolean / string）
+      if (!Array.isArray(v)) continue;
+      const want = typeof t[0];
+      const ok = (x) => (want === 'undefined' ? ['number', 'boolean', 'string'].includes(typeof x) : typeof x === want);
+      target[k] = v.filter(ok).map((x) => (x !== null && typeof x === 'object' ? clone(x) : x));
+    } else if (t && typeof t === 'object') {
       if (v && typeof v === 'object' && !Array.isArray(v)) mergeChecked(t, v);
     } else if (typeof t === 'number') {
       if (typeof v === 'number' && Number.isFinite(v)) target[k] = v;
@@ -49,6 +55,9 @@ export class BenchRuntime {
     this.timeScale = 1;
     this.acc = 0;
     this.conclusion = null;
+    this.concluded = false;    // 得出过结论（哪怕结论是"证据不足"）
+    this.stale = false;        // 得出结论之后数据又变了：结论要重新得出
+    this.lastRemoved = null;   // 最近一次删除的行，供撤销
     this.saveOk = true;
     this.listeners = new Set();
     this.timer = 0;
@@ -126,29 +135,51 @@ export class BenchRuntime {
     this.emit('reset');
   }
 
+  /** 记录一行；满 200 行时丢掉最旧的一行。返回 { row, dropped }（dropped = 这次有没有丢行） */
   record() {
     const row = this.bench.table.capture(this.state, this.noise);
     this.rows.push({ ...row, t: Date.now() });
-    if (this.rows.length > MAX_ROWS) this.rows.shift();
+    const dropped = this.rows.length > MAX_ROWS;
+    if (dropped) this.rows.shift();
     this.conclusion = null;
+    this.lastRemoved = null;
+    if (this.concluded) this.stale = true;
     this.emit('rows');
-    return row;
+    return { row, dropped };
   }
 
   removeRow(i) {
-    this.rows.splice(i, 1);
+    const [row] = this.rows.splice(i, 1);
+    this.lastRemoved = row ? { index: i, row } : null;   // 没有这一行就没什么可撤销的
     this.conclusion = null;
+    if (this.concluded) this.stale = true;
     this.emit('rows');
+  }
+
+  /** 撤销最近一次删除：行回到原位（行数变少时回到末尾）。没有可撤销的返回 false */
+  restoreRow() {
+    const last = this.lastRemoved;
+    if (!last) return false;
+    this.lastRemoved = null;
+    this.rows.splice(Math.max(0, Math.min(last.index, this.rows.length)), 0, last.row);
+    this.conclusion = null;               // 行集合又变了：与 record / removeRow 同样处理
+    if (this.concluded) this.stale = true;
+    this.emit('rows');
+    return true;
   }
 
   clearRows() {
     this.rows.length = 0;
     this.conclusion = null;
+    this.lastRemoved = null;
+    if (this.concluded) this.stale = true;
     this.emit('rows');
   }
 
   conclude() {
     this.conclusion = this.bench.conclude(this.rows);
+    this.concluded = true;
+    this.stale = false;
     this.emit('conclusion');
     return this.conclusion;
   }
@@ -171,9 +202,18 @@ export class BenchRuntime {
       const s = String(v);
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const rows = [['序号', ...cols.map((c) => `${c.label}${c.unit ? `(${c.unit})` : ''}`)]];
+    // 公式防护：以 = + - @ 开头的文本会被 Excel / WPS 当成公式执行，前面加一个撇号让它保持为文本。
+    // 只管文本单元格：数值单元格（哪怕是负数）照常写数字
+    const safeText = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+    // 列可以声明 blank(row)：这一行在这一列没有意义，单元格写「—」占位（表格用同一个谓词）
+    const cell = (c, r) => {
+      if (c.blank?.(r)) return '—';
+      const v = r[c.key];
+      return isNum(v) ? v.toFixed(c.digits ?? 2) : safeText(v ?? '');
+    };
+    const rows = [['序号', ...cols.map((c) => safeText(`${c.label}${c.unit ? `(${c.unit})` : ''}`))]];
     this.rows.forEach((r, i) => {
-      rows.push([i + 1, ...cols.map((c) => (isNum(r[c.key]) ? r[c.key].toFixed(c.digits ?? 2) : r[c.key] ?? ''))]);
+      rows.push([i + 1, ...cols.map((c) => cell(c, r))]);
     });
     return '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
   }
@@ -193,6 +233,8 @@ export class BenchRuntime {
     }
     if (Array.isArray(d.steps)) this.steps = d.steps.map((v) => !!v);
     if (typeof d.noise === 'boolean') this.noise = d.noise;
+    this.concluded = false;          // 存档里没有结论：恢复出来的数据算"还没得出过结论"
+    this.stale = false;
   }
 
   persistSoon() {

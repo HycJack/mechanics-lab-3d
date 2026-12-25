@@ -67,7 +67,7 @@ test('记录、删除、清空与上限', () => {
   rt.setControl('ops.nutL', -1.5);
   rt.setControl('ops.nutR', -1.5);
   settle(rt);
-  const row = rt.record();
+  const { row } = rt.record();
   assert.equal(row.status, '平衡');
   assert.equal(rt.rows.length, 1);
   rt.removeRow(0);
@@ -76,6 +76,80 @@ test('记录、删除、清空与上限', () => {
   assert.equal(rt.rows.length, 200);
   rt.clearRows();
   assert.equal(rt.rows.length, 0);
+});
+
+test('record：返回 { row, dropped }，满 200 行后丢掉最旧的一行', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.setControl('ops.nutL', -1.5);
+  rt.setControl('ops.nutR', -1.5);
+  settle(rt);
+  const first = rt.record();
+  assert.equal(first.dropped, false);
+  assert.equal(first.row.status, '平衡');
+  for (let i = 1; i < 200; i++) assert.equal(rt.record().dropped, false);
+  assert.equal(rt.rows.length, 200);
+  const oldest = rt.rows[0];
+  const overflow = rt.record();
+  assert.equal(overflow.dropped, true);                 // 界面据此告诉学生"最旧的一行已被替换"
+  assert.equal(rt.rows.length, 200);
+  assert.ok(!rt.rows.includes(oldest), '最旧的一行应当被丢掉');
+});
+
+test('撤销删除：行回到原位（行数变少时回到末尾）；record 与 clearRows 之后撤销不了', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  rt.setControl('ops.nutL', -1.5);
+  rt.setControl('ops.nutR', -1.5);
+  for (const n of [1, 2, 3]) { rt.setControl('ops.left.n', n); settle(rt); rt.record(); }
+  assert.equal(rt.rows.length, 3);
+  const middle = rt.rows[1];
+  rt.removeRow(1);
+  assert.equal(rt.rows.length, 2);
+  assert.equal(rt.restoreRow(), true);
+  assert.equal(rt.rows.length, 3);
+  assert.equal(rt.rows[1], middle);                     // 回到原位
+  assert.equal(rt.restoreRow(), false);                 // 没有可撤销的了
+
+  const third = rt.rows[2];
+  rt.removeRow(2);                                      // 记住第 3 行
+  rt.restore({ rows: [rt.rows[0]] });                   // 行数变少（存档恢复）
+  assert.equal(rt.rows.length, 1);
+  assert.equal(rt.restoreRow(), true);
+  assert.equal(rt.rows.length, 2);
+  assert.equal(rt.rows[1], third);                      // 放回末尾
+
+  rt.removeRow(0);
+  rt.record();
+  assert.equal(rt.restoreRow(), false);                 // record 之后不能撤销
+  rt.removeRow(0);
+  rt.clearRows();
+  assert.equal(rt.restoreRow(), false);                 // 清空之后不能撤销
+});
+
+test('结论过期：得出结论后再改数据，stale 为 true、结论清空；restore 之后算"没得出过"', () => {
+  const rt = new BenchRuntime(bench, { save: false });
+  assert.equal(rt.concluded, false);
+  assert.equal(rt.stale, false);
+  rt.record();                                          // 没得出过结论：改数据不算过期
+  assert.equal(rt.stale, false);
+  rt.conclude();
+  assert.equal(rt.concluded, true);
+  assert.equal(rt.stale, false);
+  assert.ok(rt.conclusion);
+  rt.record();
+  assert.equal(rt.stale, true);
+  assert.equal(rt.conclusion, null);
+  rt.conclude();
+  assert.equal(rt.stale, false);
+  rt.removeRow(0);
+  assert.equal(rt.stale, true);
+  rt.conclude();
+  rt.clearRows();
+  assert.equal(rt.stale, true);
+  assert.equal(rt.conclusion, null);
+  rt.conclude();
+  rt.restore({ rows: [] });
+  assert.equal(rt.concluded, false);
+  assert.equal(rt.stale, false);
 });
 
 test('结论：三组平衡数据 → 通过', () => {
@@ -166,6 +240,61 @@ test('CSV：表头、数值格式与 BOM', () => {
   const lines = rt.csvText().replace('\uFEFF', '').trim().split('\r\n');
   assert.equal(lines[0], '序号,F₁(N),l₁(cm),F₁l₁(N·cm),状态');
   assert.equal(lines[1], '1,1.00,10.0,10.00,平衡');
+});
+
+test('CSV：公式防护（= + - @ 制表符 回车开头加撇号）与 blank 列写「—」', () => {
+  const csvBench = {
+    ...bench,
+    id: 'csv-test',
+    table: {
+      columns: [
+        { key: 'F1', label: 'F₁', unit: 'N', digits: 2 },
+        { key: 'note', label: '备注' },
+        { key: 'l2', label: 'l₂', unit: 'cm', digits: 1, blank: (r) => r.mode === 'scale' },
+      ],
+      capture: (s, noise) => lever.capture(s, noise),
+    },
+  };
+  const rt = new BenchRuntime(csvBench, { save: false });
+  rt.rows.push(
+    { F1: 1.5, note: '=1+1', l2: 10, mode: 'weights' },
+    { F1: -2, note: '-cmd', l2: 0, mode: 'scale' },
+    { F1: 3, note: '@SUM(A1)', l2: 5, mode: 'weights' },
+    { F1: 4, note: '\tTab', l2: 5, mode: 'weights' },
+    { F1: 5, note: '\rCR', l2: 5, mode: 'weights' },
+    { F1: 6, note: '普通,带逗号', l2: 5, mode: 'weights' },
+    { F1: 7, note: '正常', l2: 5, mode: 'weights' },
+  );
+  const lines = rt.csvText().replace('\uFEFF', '').trimEnd().split('\r\n');
+  assert.equal(lines[0], '序号,F₁(N),备注,l₂(cm)');
+  assert.equal(lines[1], "1,1.50,'=1+1,10.0");
+  assert.equal(lines[2], "2,-2.00,'-cmd,—");           // 数值单元格不加撇号；blank 为真的列写「—」
+  assert.equal(lines[3], "3,3.00,'@SUM(A1),5.0");
+  assert.equal(lines[4], "4,4.00,'\tTab,5.0");
+  assert.equal(lines[5], `5,5.00,"'\rCR",5.0`);         // 含回车，按 CSV 规则加引号
+  assert.equal(lines[6], '6,6.00,"普通,带逗号",5.0');
+  assert.equal(lines[7], '7,7.00,正常,5.0');
+});
+
+test('存档：ops 里的数组按类型逐个恢复（按值拷贝）', () => {
+  const sim = {
+    createState: () => ({ params: {}, ops: { nums: [1, 2], flags: [], names: ['a'], keep: [1], obj: { a: 1 } }, dyn: {}, t: 0 }),
+    sanitize: (s) => s,
+    step() {},
+    reset() {},
+    readouts: () => [],
+  };
+  const arrBench = { id: 'array-test', sim, table: { columns: [{ key: 'status', label: '状态' }], capture: () => ({ status: '' }) }, conclude: () => ({ ok: false, text: '' }) };
+  const rt = new BenchRuntime(arrBench, { save: false });
+  const saved = { nums: [3, 'x', 4, null], flags: [true, 1, 'a', null, { x: 1 }], names: ['b', 2], keep: { a: 1 }, obj: [1, 2] };
+  rt.restore({ ops: saved });
+  assert.deepEqual(rt.state.ops.nums, [3, 4]);          // 只收下与目标首元素同类型的
+  assert.deepEqual(rt.state.ops.flags, [true, 1, 'a']); // 目标为空：number / boolean / string 都收
+  assert.deepEqual(rt.state.ops.names, ['b']);
+  assert.deepEqual(rt.state.ops.keep, [1]);            // 存档里不是数组：原样不动
+  assert.deepEqual(rt.state.ops.obj, { a: 1 });        // 目标是对象、存档是数组：跳过
+  saved.nums.push(9);
+  assert.deepEqual(rt.state.ops.nums, [3, 4]);         // 按值拷贝：之后改存档不影响状态
 });
 
 test('事件：每次操作都会通知', () => {

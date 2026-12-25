@@ -189,7 +189,7 @@ test('reset：器材恢复原状，参数保留', () => {
   Object.assign(s.params, { g: 9.8 });
   lever.reset(s);
   assert.deepEqual(s.ops, lever.createState().ops);
-  assert.deepEqual(s.dyn, { theta: 0, omega: 0, held: false, still: 0 });
+  assert.deepEqual(s.dyn, { theta: 0, omega: 0, held: false, still: 0, fault: false });
   assert.equal(s.t, 0);
   assert.equal(s.params.g, 9.8);
 });
@@ -200,6 +200,22 @@ test('数值保护：出现非有限值时保持上一状态', () => {
   assert.doesNotThrow(() => lever.step(s, H));
   assert.ok(Number.isNaN(s.dyn.theta));
   assert.equal(s.t, 0);
+});
+
+test('故障标志：算出非有限值时置位，sanitize 不清除，重置后复位', () => {
+  const s = make();
+  assert.equal(s.dyn.fault, false);
+  lever.step(s, H);
+  assert.equal(s.dyn.fault, false);                     // 正常推进不置位
+  s.dyn.theta = NaN;
+  lever.step(s, H);
+  assert.equal(s.dyn.fault, true);                      // step 静默返回，标志留下来给面板提示
+  assert.ok(Number.isNaN(s.dyn.theta));
+  lever.sanitize(s);
+  assert.equal(s.dyn.fault, true);
+  lever.reset(s);
+  assert.equal(s.dyn.fault, false);
+  assert.equal(lever.createState().dyn.fault, false);
 });
 
 test('status：角速度大于静止阈值时报告摆动中', () => {
@@ -318,4 +334,141 @@ test('测力计：启用之后 sanitize 不再挪动拉环', () => {
   lever.sanitize(s);
   assert.equal(s.ops.scale.hx, 20);
   assert.equal(s.ops.scale.hy, 5);
+});
+
+/** 启用测力计并过一遍 sanitize（拉环落在挂钩正下方 14 cm）；返回状态 */
+const scaled = (left = {}, pos = 15) => {
+  const s = level(left);
+  s.ops.scale = { on: true, pos, hx: 0, hy: 0, init: false };
+  lever.sanitize(s);
+  return s;
+};
+const hookOf = (s) => {
+  const sf = lever.scaleForce(s);
+  return { x: sf.px * 100, y: lever.PIVOT_Y + sf.py * 100 };
+};
+const ringDist = (s) => {
+  const h = hookOf(s);
+  return Math.hypot(s.ops.scale.hx - h.x, s.ops.scale.hy - h.y);
+};
+
+test('测力计拉环规则 1：换挂孔时拉环跟着挂钩平移，读数不跳', () => {
+  const s = scaled({ left: { n: 2, pos: 15 } });
+  assert.ok(Math.abs(lever.scaleForce(s).F - 2) < 1e-9);          // 伸长 2 cm → 2.0 N
+  // 拉环要是不跟着挪：挂钩去了 25 cm 而拉环留在 15 cm，弹簧得伸长 5.2 cm（5.2 N），读数封顶在 5 N 并报超过量程
+  const stuck = { ...s, ops: { ...s.ops, scale: { ...s.ops.scale, pos: 25 } } };
+  assert.equal(lever.scaleForce(stuck).F, 5);
+  assert.equal(lever.scaleForce(stuck).over, true);
+  s.ops.scale.pos = 25;                                            // 点另一个挂孔
+  lever.sanitize(s);
+  const sf = lever.scaleForce(s);
+  assert.ok(Math.abs(sf.F - 2) < 1e-9, `F = ${sf.F}`);             // 仍是 2.0 N
+  assert.equal(sf.over, false);
+  assert.equal(s.ops.scale.pos0, 25);
+  assert.ok(Math.abs(s.ops.scale.hx - 25) < 1e-9);
+  assert.ok(Math.abs(s.ops.scale.hy - (lever.PIVOT_Y - 4.66 - 14)) < 1e-9);
+  assert.ok(Math.abs(ringDist(s) - 14) < 1e-9);                    // 拉环到挂钩的距离没变
+});
+
+test('测力计拉环规则 1：倾斜时换孔只沿尺身方向平移，方向与长度都不变', () => {
+  const s = scaled();
+  s.dyn.theta = -0.2;                                              // 右端下沉约 11.5°
+  s.ops.scale.hx = 22;                                             // 斜下方拉，离挂钩约 16.6 cm
+  s.ops.scale.hy = 6;
+  lever.sanitize(s);
+  const before = lever.scaleForce(s);
+  assert.ok(before.F > 4, `F = ${before.F}`);
+  s.ops.scale.pos = 25;
+  lever.sanitize(s);
+  const after = lever.scaleForce(s);
+  assert.ok(Math.abs(after.F - before.F) < 1e-9, `F: ${before.F} → ${after.F}`);
+  assert.ok(Math.abs(after.ux - before.ux) < 1e-9 && Math.abs(after.uy - before.uy) < 1e-9);
+  assert.ok(Math.abs(s.ops.scale.hx - 22 - 10 * Math.cos(-0.2)) < 1e-9);   // 位移 = 10 cm ×（cos θ, sin θ）
+  assert.ok(Math.abs(s.ops.scale.hy - 6 - 10 * Math.sin(-0.2)) < 1e-9);
+});
+
+test('测力计拉环规则 2：拉环不能高于挂钩（不能穿过尺身或刀承）', () => {
+  const s = scaled();
+  s.ops.scale.hx = 30;
+  s.ops.scale.hy = 28;                                             // 拖到挂钩上方：尺身（y 24–27）就在那儿
+  lever.sanitize(s);
+  const h = hookOf(s);
+  assert.ok(Math.abs(s.ops.scale.hy - h.y) < 1e-9, `hy = ${s.ops.scale.hy}`);   // 被拉回挂钩的高度
+  assert.equal(s.ops.scale.hx, 30);                                // 水平方向照旧
+  assert.ok(lever.scaleForce(s).uy <= 1e-12);                      // 拉力方向不朝上
+  // 竖直向下、斜向下都还能拉
+  s.ops.scale.hx = 19;
+  s.ops.scale.hy = 10.2;
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.hx, 19);
+  assert.equal(s.ops.scale.hy, 10.2);
+});
+
+test('测力计拉环规则 3：拉环到挂钩不能短于原长 12 cm', () => {
+  const s = scaled();
+  s.ops.scale.hx = 15;
+  s.ops.scale.hy = 15;                                             // 离挂钩只有 8.34 cm：手"钻进"测力计里
+  lever.sanitize(s);
+  assert.ok(Math.abs(ringDist(s) - 12) < 1e-9, `d = ${ringDist(s)}`);
+  assert.ok(Math.abs(s.ops.scale.hx - 15) < 1e-9);                 // 沿原方向（正下方）推出去
+  assert.ok(Math.abs(s.ops.scale.hy - (lever.PIVOT_Y - 4.66 - 12)) < 1e-9);
+
+  s.ops.scale.hx = 19;
+  s.ops.scale.hy = lever.PIVOT_Y - 4.66;                           // 水平靠近 4 cm：沿原方向推出去
+  lever.sanitize(s);
+  assert.ok(Math.abs(ringDist(s) - 12) < 1e-9, `d = ${ringDist(s)}`);
+  assert.ok(s.ops.scale.hx > 19 && Math.abs(s.ops.scale.hy - (lever.PIVOT_Y - 4.66)) < 1e-9);
+
+  const h = hookOf(s);
+  s.ops.scale.hx = h.x;
+  s.ops.scale.hy = h.y;                                            // 正好压在挂钩上：放到正下方 12 cm
+  lever.sanitize(s);
+  assert.ok(Math.abs(s.ops.scale.hx - h.x) < 1e-9 && Math.abs(s.ops.scale.hy - (h.y - 12)) < 1e-9);
+});
+
+test('测力计拉环规则 1：旧存档没有 pos0 时不挪拉环；之后换孔才平移', () => {
+  const s = level();
+  s.ops.scale = { on: true, pos: 15, hx: 15, hy: lever.PIVOT_Y - 4.66 - 14, init: true };   // 旧版本存档：没有 pos0
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.hx, 15);
+  assert.equal(s.ops.scale.hy, lever.PIVOT_Y - 4.66 - 14);
+  assert.equal(s.ops.scale.pos0, 15);
+  s.ops.scale.pos = 20;
+  lever.sanitize(s);
+  assert.ok(Math.abs(s.ops.scale.hx - 20) < 1e-9);
+  assert.equal(s.ops.scale.hy, lever.PIVOT_Y - 4.66 - 14);
+  s.ops.scale.on = false;                                          // 测力计关着时 pos0 跟着 pos
+  s.ops.scale.pos = 5;
+  lever.sanitize(s);
+  assert.equal(s.ops.scale.pos0, 5);
+});
+
+test('测力计：超量程时 F₂ 读作「> 5.0 N」，数值仍是 5；松弛时 l₂ 仍是「—」', () => {
+  const over = withScale({ n: 0, pos: 15 }, 15, 20);               // 伸长 8 cm → 本应 8 N
+  const f2 = lever.readouts(over).find((r) => r.key === 'F2');
+  assert.equal(f2.text, '> 5.0 N');
+  assert.equal(f2.value, 5);                                       // capture 与 F₂l₂ 照常用 5
+  assert.equal(lever.capture(over).F2, 5);
+  assert.equal(lever.readouts(withScale({ n: 0, pos: 15 }, 15, 13)).find((r) => r.key === 'F2').text, undefined);
+  assert.deepEqual(lever.readouts(withScale({ n: 0, pos: 15 }, 15, 10)).find((r) => r.key === 'l2'), { key: 'l2', label: 'l₂', value: 0, unit: 'cm', digits: 1, text: '—' });
+});
+
+test('结论：空杠杆与不平衡的组分开计数', () => {
+  const real = [
+    [2, 10, 1, 20],
+    [3, 10, 2, 15],
+    [4, 5, 1, 20],
+  ].map(([ln, lp, rn, rp]) => lever.capture(settle(level({ left: { n: ln, pos: lp }, right: { n: rn, pos: rp } }))));
+  const empty = lever.capture(settle(level()));                   // 调平后的空杠杆：表格里是「平衡」
+  const unbalanced = { ...real[0], status: '右端下沉' };
+
+  assert.match(lever.conclude([...real, unbalanced]).text, /另有 1 组不平衡，未计入。$/);   // 只有不平衡：措辞不变
+  const mixed = lever.conclude([...real, unbalanced, empty, empty]);
+  assert.equal(mixed.ok, true);
+  assert.match(mixed.text, /另有 1 组不平衡、2 组空杠杆，未计入。$/);
+  const onlyEmpty = lever.conclude([empty, empty, empty]);
+  assert.equal(onlyEmpty.ok, false);
+  assert.match(onlyEmpty.text, /另有 3 组空杠杆，未计入。$/);      // 三行都是「平衡」，不能说成不平衡
+  assert.ok(!onlyEmpty.text.includes('不平衡'));
+  assert.equal(lever.conclude(real).text.includes('另有'), false); // 没有被排除的行就不加尾巴
 });

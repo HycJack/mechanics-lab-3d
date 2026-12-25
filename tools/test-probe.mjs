@@ -102,6 +102,34 @@ try {
   await drag(btn, { x: btn.x + 80, y: btn.y - 40 });
   check('按住拖走不算点击', (await ops()).clicks === 3);
 
+  // 拖拽热点的按下不算拖拽：轻点（移动不超过 4 px）不触发 onDrag，状态不变；松手时 onEnd 照常收尾
+  await page.evaluate(() => {
+    const log = (window.__dragLog = []);
+    for (const hs of window.__bench.hotspots) {
+      if (hs.kind !== 'drag') continue;
+      const { onDrag, onEnd } = hs;
+      hs.onDrag = (s, info) => { log.push({ label: hs.label, first: info.first }); onDrag?.(s, info); };
+      hs.onEnd = (s) => { log.push({ label: hs.label, end: true }); onEnd?.(s); };
+    }
+  });
+  const dragLog = () => page.evaluate(() => window.__dragLog.splice(0));
+  const tapAt = await screenOf('blockA');
+  const beforeTap = await ops();
+  await page.mouse.click(tapAt.x, tapAt.y);
+  let log = await dragLog();
+  check('轻点拖拽热点：不触发 onDrag，onEnd 照常收尾，状态不变', log.length === 1 && log[0].end === true && JSON.stringify(await ops()) === JSON.stringify(beforeTap), JSON.stringify(log));
+  // 真正拖动：恰好一次 first: true（位移从按下点累计），其后都是 first: false，松手时 onEnd 一次
+  const x0 = (await ops()).x;
+  await dragBy('blockA', [2, 0, 0]);
+  log = await dragLog();
+  const drags = log.filter((e) => e.end !== true);
+  const ends = log.filter((e) => e.end === true);
+  check('真正拖动：恰好一次 first: true，其后都是 first: false，松手时 onEnd 一次',
+    drags.length >= 2 && drags[0].first === true && drags.slice(1).every((e) => e.first === false) && ends.length === 1 && log[log.length - 1].end === true,
+    JSON.stringify(log));
+  check('拖拽 2 cm 生效（位移从按下点累计）', near((await ops()).x, x0 + 2), `x: ${x0} → ${(await ops()).x}`);
+  await page.evaluate(() => { window.__dragLog.length = 0; });
+
   // 取消（pointercancel）不算点击
   await page.mouse.move(btn.x, btn.y);
   await page.mouse.down();
