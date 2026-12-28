@@ -30,9 +30,9 @@ const S_STEP = 0.1;               // 板面刻度、竖直刻度尺的分度（c
 const V_STEP = 0.1;               // 速度读数的分度（cm/s）
 const TIE_BAND = 0.03;            // 离"两格正中间"多近算压线（格）
 const STEADY_BAND = 0.003;        // 离"匀速时的理想拉力"多近就按理想拉力读（N）
-const K_SPAN = 0.1;               // 规则 2：倾斜程度至少相差这么多
+const K_SPAN = 0.1;               // 规则 2：倾斜程度至少相差这么多（再扣掉两行 k 各自的读数误差）
 const K_SAME = 0.01;              // 规则 3：倾斜程度相差不到这么多算同一档
-const G_SPAN = 1;                 // 规则 3：物重至少相差这么多（N）
+const G_SPAN = 0.9;                 // 规则 3：物重至少相差这么多（N），即至少差两个钩码
 const EPS = 1e-9;                 // 显示值是 0.1 的倍数，浮点下 0.6 − 0.4 = 0.1999…，比较时留一点余量
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -228,6 +228,10 @@ const spread = (a, b) => {
   const F = (a.F + b.F) / 2;
   return F > 0 ? ((a.eta + b.eta) / 2) * 0.05 / F : Infinity;
 };
+/** 一行效率的读数误差（个百分点）：F、h′、s 各带 ±0.05 的一格误差，分母至少按 0.05 算（规格 5.6） */
+const rowErr = (r) => r.eta * (0.05 / Math.max(0.05, r.F - 0.05) + 0.05 / Math.max(0.05, r.hGain - 0.05) + 0.05 / Math.max(0.05, r.s - 0.05));
+/** 一行 k = h′/s 的读数误差：k·(0.05/h′ + 0.05/s)（规格 5.6 规则 2；分母同样至少按 0.05 算，h′ = 0 的行 k = 0、这一项本来就是 0） */
+const kErr = (r) => kOf(r) * (0.05 / Math.max(0.05, r.hGain) + 0.05 / Math.max(0.05, r.s));
 
 /** 不能省功：所有行 0 < η < 100 */
 function noSaving(even) {
@@ -239,14 +243,14 @@ function noSaving(even) {
     : { ok: true, text: `数据支持：${head}。` };
 }
 
-/** 越陡越高：同一接触面、同一物重下倾斜程度相差 ≥ 0.1 的一对行，陡的那行 η 至少高 1 + η̄·0.05/F̄ 个百分点 */
+/** 越陡越高：同一接触面、同一物重下倾斜程度相差 ≥ 0.1（扣掉两行 k 各自的读数误差）的一对行，陡的那行 η 至少高 1 + η̄·0.05/F̄ 个百分点 */
 function steeper(even) {
   const head = '斜面越陡，机械效率越高';
   let pairs = 0, least = Infinity;                       // 找到过几对；其中最接近达标的还差多少个百分点
   for (const g of groupBy(even, (r) => `${r.surfaceLabel}|${r.G}`).values()) {
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
       const a = g[i], b = g[j];
-      if (Math.abs(kOf(a) - kOf(b)) < K_SPAN - EPS) continue;      // 倾斜程度相差不到 0.1
+      if (Math.abs(kOf(a) - kOf(b)) < K_SPAN - kErr(a) - kErr(b) - EPS) continue;   // 倾斜程度相差不到 0.1（扣掉两行 k 各自的读数误差）      // 倾斜程度相差不到 0.1
       const [lo, hi] = kOf(a) < kOf(b) ? [a, b] : [b, a];
       pairs++;
       const tol = 1 + spread(lo, hi), diff = hi.eta - lo.eta;
@@ -259,7 +263,7 @@ function steeper(even) {
     : `还不能判断：${head}（倾斜程度大的那行机械效率没有高出容差，最接近的一组还差 ${fmtNum(least, 2)} 个百分点）。` };
 }
 
-/** 与物重无关：同一接触面、倾斜程度相差 < 0.01 的一对行，物重相差 ≥ 1 N，η 相差不超过 2·η̄·0.05/F̄ + 1 个百分点 */
+/** 与物重无关：同一接触面、倾斜程度相差 < 0.01 的一对行，物重相差 ≥ 0.9 N（至少差两个钩码），η 相差不超过 1 + e₁ + e₂ 个百分点（e 是每行自己的读数误差） */
 function weightFree(even) {
   const head = '机械效率与物重无关';
   let pairs = 0, worst = 0;                              // 找到过几对；其中 η 相差最多的一对超出容差多少个百分点
@@ -269,13 +273,13 @@ function weightFree(even) {
       if (Math.abs(kOf(a) - kOf(b)) >= K_SAME - EPS) continue;     // 倾斜程度不同（k 是两个 0.1 cm 读数之比，0.21 − 0.2 在浮点下是 0.00999999999999998）
       if (Math.abs(a.G - b.G) < G_SPAN - EPS) continue;           // 物重相差不到 1 N
       pairs++;
-      const tol = 2 * spread(a, b) + 1, diff = Math.abs(a.eta - b.eta);
+      const tol = 1 + rowErr(a) + rowErr(b), diff = Math.abs(a.eta - b.eta);
       if (diff <= tol + EPS) return { ok: true, text: `数据支持：${head}。` };
       worst = Math.max(worst, diff - tol);
     }
   }
   return { ok: false, text: pairs === 0
-    ? `还不能判断：${head}（同一接触面、同一倾斜程度下还缺物重相差 1 N 以上的两组数据）。`
+    ? `还不能判断：${head}（同一接触面、同一倾斜程度下还缺物重相差 0.9 N 以上（至少差两个钩码）的两组数据）。`
     : `还不能判断：${head}（物重不同的两行机械效率相差 ${fmtNum(worst, 2)} 个百分点，超过容差）。` };
 }
 
