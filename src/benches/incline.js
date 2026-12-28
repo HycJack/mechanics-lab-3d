@@ -81,7 +81,7 @@ export default {
   build(ctx) {
     const { state } = ctx;
     const group = new THREE.Group();
-    group.name = 'incline';
+    group.name = 'incline-bench';                  // 器材组自己叫 'incline'：整组不能同名，否则 getObjectByName('incline') 拿到的是这个空壳
 
     // 斜面：原点在铰链；pointAt(x, y) 给出板上离铰链 x cm、离板面 y cm 的点的世界坐标
     const incline = buildIncline({ height: state.ops.h, surface: state.ops.surface === 'cotton' ? 'cotton' : 'wood' });
