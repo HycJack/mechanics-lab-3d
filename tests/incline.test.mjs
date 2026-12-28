@@ -421,7 +421,7 @@ test('readouts：key 顺序 F, s, hGain, G, Wu, Wt, eta, boardH, v, surfaceLabel
   assert.equal(by.F.text, undefined); assert.equal(by.status.value, undefined);
   const t = make({ h: 25.5, n: 1 }, { g: 9.8 });
   near(val(t, 'G'), 1.47, 1e-9); near(val(t, 'boardH'), 25.5, 1e-9);
-  // 匀速中：s、h′、F 是显示值；W有 = G·h′ / 100、W总 = F·s / 100、η = W有 / W总 · 100
+  // 匀速中：s、h′、F 是显示值；W有 = G·h′ / 100、W总 = F·s / 100（各自按 0.001 J 取整），η = W有 / W总 · 100
   const u = uniform({ h: 20, n: 2, surface: 'cotton' }, {}, { minS: 30 });
   for (const noise of [false, true]) {
     const r = Object.fromEntries(incline.readouts(u, noise).map((x) => [x.key, x]));
@@ -431,7 +431,7 @@ test('readouts：key 顺序 F, s, hGain, G, Wu, Wt, eta, boardH, v, surfaceLabel
     near(r.G.value, Gd, 1e-9, 'G: ');
     near(r.Wu.value, quantize((Gd * hCm) / 100, 0.001, false), 1e-12, 'W有: ');
     near(r.Wt.value, quantize((Fd * sCm) / 100, 0.001, false), 1e-12, 'W总: ');
-    near(r.eta.value, quantize(((Gd * hCm) / (Fd * sCm)) * 100, 0.1, false), 1e-9, 'η: ');
+    near(r.eta.value, quantize((quantize((Gd * hCm) / 100, 0.001, false) / quantize((Fd * sCm) / 100, 0.001, false)) * 100, 0.1, false), 1e-9, 'η: ');
     assert.equal(r.eta.text, undefined);
   }
   near(val(u, 'v'), 4, 1e-9);
@@ -460,11 +460,12 @@ test('读数误差：打开时 F、s、h′ 的显示值落在真值 ±0.1 内�
       const [Fd, sD, hD] = noise ? noisy : clean;
       near(val(s, 'Wu', noise), quantize((Gd * hD) / 100, 0.001, false), 1e-12, `${tag} W有: `);
       near(val(s, 'Wt', noise), quantize((Fd * sD) / 100, 0.001, false), 1e-12, `${tag} W总: `);
-      near(val(s, 'eta', noise), quantize(((Gd * hD) / (Fd * sD)) * 100, 0.1, false), 1e-9, `${tag} η: `);
+      near(val(s, 'eta', noise), quantize((quantize((Gd * hD) / 100, 0.001, false) / quantize((Fd * sD) / 100, 0.001, false)) * 100, 0.1, false), 1e-9, `${tag} η: `);
     }
     // 效率由显示值算出：F、s、h′ 各带不到一格的误差 → η 落在误差传播给出的区间里
-    const lo = ((Gd * (trueH - 0.1)) / ((trueF + 0.1) * (trueS + 0.1))) * 100;
-    const hi = ((Gd * (trueH + 0.1)) / ((trueF - 0.1) * (trueS - 0.1))) * 100;
+    // W有、W总 各自按 0.001 J 取整、η 按 0.1 % 取整：这两层也留进区间
+    const lo = (((Gd * (trueH - 0.1)) / 100 - 0.0005) / (((trueF + 0.1) * (trueS + 0.1)) / 100 + 0.0005)) * 100 - 0.05;
+    const hi = (((Gd * (trueH + 0.1)) / 100 + 0.0005) / (((trueF - 0.1) * (trueS - 0.1)) / 100 - 0.0005)) * 100 + 0.05;
     for (const noise of [false, true]) {
       const eta = val(s, 'eta', noise);
       assert.ok(eta >= lo - 1e-9 && eta <= hi + 1e-9, `${tag} noise=${noise}：η = ${eta}%，区间 [${lo}, ${hi}]`);
@@ -674,9 +675,10 @@ const states = (g) => CASES.map((c) => uniform(c, { g }, { minS: 30 }));
 const dataSet = (g, noise) => states(g).map((s) => incline.capture(s, noise));
 const lines = (c) => c.text.split('\n');
 const lineOf = (c, head) => lines(c).find((l) => l.includes(head));
-const rowErr = (r) => r.eta * (0.05 / Math.max(0.05, r.F - 0.05) + 0.05 / Math.max(0.05, r.hGain - 0.05) + 0.05 / Math.max(0.05, r.s - 0.05));   // 规格 5.6：一行效率的读数误差
-const kErr = (r) => kOf(r) * (0.05 / Math.max(0.05, r.hGain) + 0.05 / Math.max(0.05, r.s));   // 规格 5.6：一行 k 的读数误差
-const steepEnough = (lo, hi) => kOf(hi) - kOf(lo) >= 0.1 - kErr(lo) - kErr(hi);     // 规格 5.6 规则 2 的倾斜程度条件
+const rowErr = (r) => r.eta * (0.1 / Math.max(0.1, r.F - 0.1) + 0.1 / Math.max(0.1, r.hGain - 0.1) + 0.1 / Math.max(0.1, r.s - 0.1));   // 规格 5.6：一行效率的读数误差（一整格）
+const kErr = (r) => kOf(r) * (0.1 / Math.max(0.1, r.hGain) + 0.1 / Math.max(0.1, r.s));   // 规格 5.6：一行 k 的读数误差（一整格）
+const steepEnough = (lo, hi) => kOf(hi) - kOf(lo) >= 0.1 - kErr(lo) - kErr(hi);
+const sameSteep = (a, b) => Math.abs(kOf(a) - kOf(b)) < 0.01 + kErr(a) + kErr(b);   // 规格 5.6 规则 3 的"同一倾斜程度"     // 规格 5.6 规则 2 的倾斜程度条件
 /** 合成一行（显示值）：s、h′ 用 cm，F、G 用 N，eta 用 % */
 const mkRow = (G, s, hGain, eta, F, surfaceLabel = '木板', status = '匀速') => ({
   G, hGain, s, F, Wu: quantize((G * hGain) / 100, 0.001, false), Wt: quantize((F * s) / 100, 0.001, false), eta, surfaceLabel, status, surface: surfaceLabel === '木板' ? 'wood' : 'cotton', k: hGain / s,
@@ -695,7 +697,7 @@ test('结论：h = 10 / 20 / 30 三行 + 物重 2 N、3 N 两行 + 棉布三行 
     assert.equal(c.ok, true, `${tag}\n${c.text}`);
     assert.deepEqual(lines(c), ['数据支持：使用斜面不能省功。', '数据支持：斜面越陡，机械效率越高。', '数据支持：机械效率与物重无关。']);
     // 规格 §5.6（修订后）：所有行 0 < η < 100；k 相差 ≥ 0.1（扣掉两行 k 各自的读数误差）的一对里陡的那行 η 至少高 1 + η̄·0.05/F̄；
-    // 同一 k 下物重相差 ≥ 0.9 N 的两行 η 相差不超过 1 + e₁ + e₂
+    // 同一倾斜程度（k 相差 < 0.01 + kErr₁ + kErr₂）下物重相差 ≥ 0.9 N 的两行 η 相差不超过 1 + e₁ + e₂；e、kErr 都按一整格读数误差算
     assert.ok(rows.every((r) => r.eta > 0 && r.eta < 100), tag);
     const [w10, w20, w30, w2, w4] = rows;
     assert.ok(w10.k < w20.k && w20.k < w30.k, `${tag} k: ${w10.k}, ${w20.k}, ${w30.k}`);
@@ -704,7 +706,7 @@ test('结论：h = 10 / 20 / 30 三行 + 物重 2 N、3 N 两行 + 棉布三行 
     assert.ok(steep.length >= 1, `${tag}：没有倾斜程度相差 0.1 的一对`);
     for (const [lo, hi] of steep) assert.ok(hi.eta - lo.eta >= tolUp(lo, hi), `${tag}：η ${lo.eta} → ${hi.eta}，容差 ${tolUp(lo, hi)}`);
     const heavy = [w20, w2, w4].flatMap((a, i, all) => all.slice(i + 1).map((b) => [a, b]))
-      .filter(([a, b]) => Math.abs(a.k - b.k) < 0.01 - 1e-9 && Math.abs(a.G - b.G) >= 0.9 - 1e-9);
+      .filter(([a, b]) => sameSteep(a, b) && Math.abs(a.G - b.G) >= 0.9 - 1e-9);
     assert.ok(heavy.length >= 1, `${tag}：没有同一倾斜程度、物重相差 0.9 N 的一对（${[w20, w2, w4].map((r) => r.G)}）`);
     for (const [a, b] of heavy) assert.ok(Math.abs(a.eta - b.eta) <= tolSame(a, b), `${tag}：η ${a.eta} vs ${b.eta}，容差 ${tolSame(a, b)}`);
     assert.ok(Math.abs(w2.eta - w4.eta) <= tolSame(w2, w4), `${tag}：物重 2 N 与 3 N 的 η 相差 ${Math.abs(w2.eta - w4.eta)}，容差 ${tolSame(w2, w4)}`);
@@ -748,24 +750,26 @@ test('结论：数据与结论相悖时不成立；边界按规格 5.6 的"≥ /
   assert.deepEqual(verdict([A, B, mkRow(2, 50, 15, -1, 1.3)]), [false, false, true]);       // η < 0
   assert.deepEqual(verdict([A, B, mkRow(2, 50, 15, 99.9, 1.3), mkRow(2, 50, 5, 0.1, 0.6)]), [true, true, true]);
   // 越陡越高：同一接触面、同一物重，k 相差 ≥ 0.1（扣掉两行 k 各自的读数误差），陡的那行 η 至少高 1 + η̄·0.05/F̄
-  // s = 50 cm 时 k 的读数误差是 0.0012（k = 0.2）与 0.0013（k = 0.3），门槛约 0.0975
+  // s = 50 cm 时 k 的读数误差是 k·(0.1/h′ + 0.1/50)：A 是 0.0024，h′ = H 的行是 0.002 + 0.00004·H；门槛 = 0.1 − 两者
   const C = (hGain, eta, F = 1.3) => mkRow(2, 50, hGain, eta, F);
   assert.deepEqual(verdict([A, B, C(15, 42.8)]), [true, true, true]);                       // η 差 2.8 = 容差 2.8：达标
   assert.deepEqual(verdict([A, B, C(15, 42.7)]), [true, false, true]);                      // η 差 2.7 < 容差 2.8
   assert.deepEqual(verdict([A, B, C(15, 30)]), [true, false, true]);                        // 越陡反而越低
-  assert.deepEqual(verdict([A, B, C(14.8, 60)]), [true, false, true]);                      // k 相差 0.096 < 门槛 0.0975
-  assert.deepEqual(verdict([A, B, C(14.95, 60)]), [true, true, true]);                      // k 相差 0.099 ≥ 门槛 0.0975
+  assert.deepEqual(verdict([A, B, C(14.6, 60)]), [true, false, true]);                      // k 相差 0.092 < 门槛 0.0950
+  assert.deepEqual(verdict([A, B, C(14.75, 60)]), [true, false, true]);                     // k 相差 0.095 < 门槛 0.09501
+  assert.deepEqual(verdict([A, B, C(14.76, 60)]), [true, true, true]);                      // k 相差 0.0952 ≥ 门槛 0.09501
   assert.deepEqual(verdict([A, B, C(15, 60)]), [true, true, true]);                        // k 相差恰为 0.1（浮点下是 0.0999…）
   assert.deepEqual(verdict([A, B, C(5, 20, 0.7)]), [true, true, true]);                    // 方向反过来：k 小的那行 η 低
   assert.deepEqual(verdict([A, B, mkRow(2, 50, 15, 60, 1.3, '棉布')]), [true, false, true]);   // 接触面不同
   assert.deepEqual(verdict([A, B, mkRow(4, 50, 15, 60, 2.6)]), [true, false, true]);           // 物重各不相同（2、3、4 N）
-  // 与物重无关：同一接触面、k 相差 < 0.01、物重相差 ≥ 0.9 N，η 相差不超过 1 + e₁ + e₂
-  // A 的 e = 40·(0.05/0.95 + 0.05/9.95 + 0.05/49.95) = 2.3463；F = 1.5、h′ = 10、s = 50 的行 e = η·0.0405
+  // 与物重无关：同一接触面、k 相差 < 0.01 + kErr₁ + kErr₂、物重相差 ≥ 0.9 N，η 相差不超过 1 + e₁ + e₂
+  // A 的 e = 40·(0.1/0.9 + 0.1/9.9 + 0.1/49.9) = 4.9287；F = 1.5、h′ = 10、s = 50 的行 e = η·0.08353
   const Bk = (hGain, eta, G = 3, F = 1.5) => mkRow(G, 50, hGain, eta, F);
-  assert.deepEqual(verdict([A, Bk(10.45, 40)]), [true, false, true]);                       // k 相差 0.009 < 0.01
-  assert.deepEqual(verdict([A, Bk(10.5, 40)]), [true, false, false]);                       // k 相差 0.01：不算同一倾斜程度
-  assert.deepEqual(verdict([A, Bk(10, 45.17)]), [true, false, true]);                       // η 差 5.17 ≤ 容差 5.176
-  assert.deepEqual(verdict([A, Bk(10, 45.18)]), [true, false, false]);                      // η 差 5.18 > 容差 5.176
+  assert.deepEqual(verdict([A, Bk(10.5, 40)]), [true, false, true]);                        // k 相差 0.01 < 门槛 0.0148
+  assert.deepEqual(verdict([A, Bk(10.74, 40)]), [true, false, true]);                       // k 相差 0.0148 < 门槛 0.01483
+  assert.deepEqual(verdict([A, Bk(10.75, 40)]), [true, false, false]);                      // k 相差 0.015 ≥ 门槛 0.01483
+  assert.deepEqual(verdict([A, Bk(10, 50.11)]), [true, false, true]);                       // η 差 10.11 ≤ 容差 10.115
+  assert.deepEqual(verdict([A, Bk(10, 50.12)]), [true, false, false]);                      // η 差 10.12 > 容差 10.115
   assert.deepEqual(verdict([A, Bk(10, 40, 2.9)]), [true, false, true]);                     // 物重相差恰为 0.9 N：达标
   assert.deepEqual(verdict([A, Bk(10, 40, 2.89)]), [true, false, false]);                   // 物重相差 0.89 N < 0.9 N
   const g98 = (G, F) => mkRow(G, 50, 10, 39.2, F);                                          // g = 9.8 的物重
@@ -786,8 +790,9 @@ test('结论：不是匀速的行不计入，并写出被排除的行数', () =>
   assert.equal(mixed.ok, false);                                 // 匀速行里没有倾斜程度相差 0.1 的两行
   assert.match(mixed.text, /另有 1 组不是匀速，未计入。$/);
   const broken = incline.conclude([...rows, { ...rows[0], F: NaN }, { ...rows[0], G: 'x' }, { ...rows[0], s: 0 }, { ...rows[0], eta: undefined }]);
-  assert.equal(broken.ok, true);                                 // 数值坏掉的行直接忽略，不抛错
-  assert.equal(lines(broken).length, 3);
+  assert.equal(broken.ok, true);                                 // 数值坏掉的行不计入、也不抛错，算进"另有 N 组"里
+  assert.equal(lines(broken).length, 4);
+  assert.match(lines(broken)[3], /^另有 4 组不是匀速，未计入。$/);
 });
 
 test('结论：规则 3 的容差按每行各自的读数误差算——旧的两行平均会低估轻的那行（实测 g = 10、木板、h = 30、读数误差打开）', () => {
@@ -797,9 +802,9 @@ test('结论：规则 3 的容差按每行各自的读数误差算——旧的�
   const oldTol = 2 * ((light.eta + heavy.eta) / 2) * 0.05 / ((light.F + heavy.F) / 2) + 1;   // 旧公式（两行平均）
   near(diff, 7.1, 1e-9);
   near(oldTol, 6.132, 0.001);
-  near(rowErr(light), 7.102, 0.001);                          // 轻的那行：一格 F 误差就是 7 个百分点
-  near(rowErr(heavy), 1.987, 0.001);
-  near(tolSame(light, heavy), 10.089, 0.001);
+  near(rowErr(light), 15.875, 0.001);                          // 轻的那行：F 只有 0.5 N，一格读数误差就是 16 个百分点
+  near(rowErr(heavy), 4.078, 0.001);
+  near(tolSame(light, heavy), 20.952, 0.001);
   assert.ok(diff > oldTol, '旧公式判成超过容差');
   assert.ok(diff <= tolSame(light, heavy), '新公式判成没超过');
   const c = incline.conclude([light, heavy]);
@@ -813,8 +818,8 @@ test('结论：规则 2 的倾斜程度差扣掉两行 k 各自的读数误差�
   const lo = mkRow(3, 30, 6.1, 40.7, 1.5), hi = mkRow(3, 30, 9, 52.9, 1.7);
   near(hi.k - lo.k, 0.0967, 0.0001);                          // 名义上差 0.1，取整后只有 0.0967
   assert.ok(hi.k - lo.k < 0.1 - 1e-9, '旧门槛（≥ 0.1）不达标');
-  near(kErr(lo), 0.0020, 0.0001); near(kErr(hi), 0.0022, 0.0001);
-  assert.ok(steepEnough(lo, hi), '新门槛 0.1 − 0.0020 − 0.0022 = 0.0958：达标');
+  near(kErr(lo), 0.0040, 0.0001); near(kErr(hi), 0.0043, 0.0001);
+  assert.ok(steepEnough(lo, hi), '新门槛 0.1 − 0.0040 − 0.0043 = 0.0917：达标');
   assert.ok(hi.eta - lo.eta >= tolUp(lo, hi), 'η 条件照旧');
   const c = incline.conclude([lo, hi]);
   assert.equal(lineOf(c, '不能省功'), '数据支持：使用斜面不能省功。');
@@ -829,11 +834,37 @@ test('结论：g = 9.8 时 0 个与 2 个钩码（物重 0.98 N 与 1.96 N，差
     const tag = `noise=${noise}`;
     near(a.G, 0.98, 1e-12, `${tag} G: `); near(b.G, 1.96, 1e-12, `${tag} G: `);
     assert.ok(Math.abs(a.G - b.G) >= 0.9 - 1e-9 && Math.abs(a.G - b.G) < 1 - 1e-9, `${tag}：旧的 1 N 门槛过不去`);
-    assert.ok(Math.abs(a.k - b.k) < 0.01 - 1e-9, `${tag} k: ${a.k}, ${b.k}`);
+    assert.ok(sameSteep(a, b), `${tag} k: ${a.k}, ${b.k}`);
     assert.ok(Math.abs(a.eta - b.eta) <= tolSame(a, b), `${tag}：η ${a.eta} vs ${b.eta}，容差 ${tolSame(a, b)}`);
     const c = incline.conclude(rows);
     assert.equal(lineOf(c, '不能省功'), '数据支持：使用斜面不能省功。', tag);
     assert.equal(lineOf(c, '与物重无关'), '数据支持：机械效率与物重无关。', tag);
     assert.match(lineOf(c, '斜面越陡'), /^还不能判断：/, tag);   // 同一倾斜程度，判不了陡不陡
   }
+});
+
+test('结论：规则 3 的容差按一整格读数误差算——半格前提会拒绝的实测配对（g = 9.8、棉布、h = 28.5、0 个对 3 个钩码、读数误差打开）现在成立', () => {
+  const rows = [0, 3].map((n) => incline.capture(uniform({ h: 28.5, n, surface: 'cotton' }, { g: 9.8 }, { minS: 30 }), true));
+  const [a, b] = rows;
+  const half = (r) => r.eta * (0.05 / Math.max(0.05, r.F - 0.05) + 0.05 / Math.max(0.05, r.hGain - 0.05) + 0.05 / Math.max(0.05, r.s - 0.05));   // 半格前提
+  const diff = Math.abs(a.eta - b.eta);
+  near(a.F, 0.8, 1e-9); near(b.F, 1.7, 1e-9);                 // 空木块的真值 0.70 N 读成 0.8 N：偏了将近一整格
+  near(diff, 6.2, 0.001);
+  near(1 + half(a) + half(b), 5.115, 0.001);
+  near(tolSame(a, b), 9.643, 0.001);
+  assert.ok(diff > 1 + half(a) + half(b), `半格前提：η 差 ${diff} 超过容差 ${1 + half(a) + half(b)}`);
+  assert.ok(diff <= tolSame(a, b), `一整格：η 差 ${diff} 不超过容差 ${tolSame(a, b)}`);
+  assert.equal(lineOf(incline.conclude(rows), '与物重无关'), '数据支持：机械效率与物重无关。');
+});
+
+test('结论：同一高度、不同记录位置的两行 k 只差在取整上（实测 0.0106），按"同一倾斜程度"处理', () => {
+  // g = 10、木板、h = 20：2 个钩码刚进匀速就记（s = 8.3 cm，h′ 读成 1.6 cm），4 个钩码走到 s = 30 cm 再记（h′ 读成 6.1 cm）
+  const a = incline.capture(uniform({ h: 20, n: 2, surface: 'wood' }, {}, { speed: 8 }), true);
+  const b = incline.capture(uniform({ h: 20, n: 4, surface: 'wood' }, {}, { minS: 30 }), true);
+  near(a.s, 8.3, 1e-9); near(b.s, 30, 1e-9);
+  near(Math.abs(a.k - b.k), 0.0106, 0.0001);                // 两行的 k 真值都是 0.2
+  assert.ok(Math.abs(a.k - b.k) >= 0.01 - 1e-9, '硬 0.01 的旧写法判成不同倾斜程度');
+  assert.ok(sameSteep(a, b), `新写法：0.01 + kErr₁ + kErr₂ = ${0.01 + kErr(a) + kErr(b)}`);
+  assert.ok(Math.abs(a.eta - b.eta) <= tolSame(a, b));
+  assert.equal(lineOf(incline.conclude([a, b]), '与物重无关'), '数据支持：机械效率与物重无关。');
 });

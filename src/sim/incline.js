@@ -33,6 +33,7 @@ const STEADY_BAND = 0.003;        // 离"匀速时的理想拉力"多近就按�
 const K_SPAN = 0.1;               // 规则 2：倾斜程度至少相差这么多（再扣掉两行 k 各自的读数误差）
 const K_SAME = 0.01;              // 规则 3：倾斜程度相差不到这么多算同一档
 const G_SPAN = 0.9;                 // 规则 3：物重至少相差这么多（N），即至少差两个钩码
+const READ_ERR = 0.1;             // 读数误差：一整格（F 是 0.1 N，s、h′ 是 0.1 cm）——量具模型先加最多半格噪声再取整，读数最多偏一格（规格 5.6）
 const EPS = 1e-9;                 // 显示值是 0.1 的倍数，浮点下 0.6 − 0.4 = 0.1999…，比较时留一点余量
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -180,16 +181,16 @@ export function readouts(s, noise = false) {
   const sCm = quantize((d.x - X0) * 100, S_STEP, noise) + 0;      // s = x − 0.05（规格 5.3）
   const hCm = quantize((d.x - X0) * sin * 100, S_STEP, noise) + 0;   // h′ = s·sinθ
   const Gd = quantize(G, 0.01, false);
-  const wu = (Gd * hCm) / 100, wt = (F * sCm) / 100;               // W有 = G·h′、W总 = F·s（J）：由显示值算出
+  const Wu = quantize((Gd * hCm) / 100, 0.001, false) + 0, Wt = quantize((F * sCm) / 100, 0.001, false) + 0;               // W有 = G·h′、W总 = F·s（J）：由显示值算出，按 0.001 J 取整；η 再由这两个取整后的值算，表里的三列自己就对得上
   return [
     { key: 'F', label: '测力计示数 F', value: F, unit: 'N', digits: 1 },
     { key: 's', label: '沿斜面距离 s', value: sCm, unit: 'cm', digits: 1 },
     { key: 'hGain', label: '上升高度 h′', value: hCm, unit: 'cm', digits: 1 },
     { key: 'G', label: '物重 G', value: Gd, unit: 'N', digits: 2 },
-    { key: 'Wu', label: '有用功 W有', value: quantize(wu, 0.001, false) + 0, unit: 'J', digits: 3 },
-    { key: 'Wt', label: '总功 W总', value: quantize(wt, 0.001, false) + 0, unit: 'J', digits: 3 },
+    { key: 'Wu', label: '有用功 W有', value: Wu, unit: 'J', digits: 3 },
+    { key: 'Wt', label: '总功 W总', value: Wt, unit: 'J', digits: 3 },
     // W总 = 0（还没拉、或者示数为 0）时效率没有意义，显示"—"
-    wt > 0 ? { key: 'eta', label: '机械效率 η', value: quantize((wu / wt) * 100, 0.1, false) + 0, unit: '%', digits: 1 }
+    Wt > 0 ? { key: 'eta', label: '机械效率 η', value: quantize((Wu / Wt) * 100, 0.1, false) + 0, unit: '%', digits: 1 }
       : { key: 'eta', label: '机械效率 η', value: 0, unit: '%', digits: 1, text: '—' },
     { key: 'boardH', label: '斜面高度', value: quantize(o.h, S_STEP, false) + 0, unit: 'cm', digits: 1 },
     { key: 'v', label: '速度 v', value: quantize(d.v * 100, V_STEP, false) + 0, unit: 'cm/s', digits: 1 },
@@ -228,10 +229,10 @@ const spread = (a, b) => {
   const F = (a.F + b.F) / 2;
   return F > 0 ? ((a.eta + b.eta) / 2) * 0.05 / F : Infinity;
 };
-/** 一行效率的读数误差（个百分点）：F、h′、s 各带 ±0.05 的一格误差，分母至少按 0.05 算（规格 5.6） */
-const rowErr = (r) => r.eta * (0.05 / Math.max(0.05, r.F - 0.05) + 0.05 / Math.max(0.05, r.hGain - 0.05) + 0.05 / Math.max(0.05, r.s - 0.05));
-/** 一行 k = h′/s 的读数误差：k·(0.05/h′ + 0.05/s)（规格 5.6 规则 2；分母同样至少按 0.05 算，h′ = 0 的行 k = 0、这一项本来就是 0） */
-const kErr = (r) => kOf(r) * (0.05 / Math.max(0.05, r.hGain) + 0.05 / Math.max(0.05, r.s));
+/** 一行效率的读数误差（个百分点）：F、h′、s 各带一整格的读数误差，分母至少按 0.1 算（规格 5.6） */
+const rowErr = (r) => r.eta * (READ_ERR / Math.max(READ_ERR, r.F - READ_ERR) + READ_ERR / Math.max(READ_ERR, r.hGain - READ_ERR) + READ_ERR / Math.max(READ_ERR, r.s - READ_ERR));
+/** 一行 k = h′/s 的读数误差：k·(0.1/h′ + 0.1/s)（规格 5.6；分母同样至少按 0.1 算，h′ = 0 的行 k = 0、这一项本来就是 0） */
+const kErr = (r) => kOf(r) * (READ_ERR / Math.max(READ_ERR, r.hGain) + READ_ERR / Math.max(READ_ERR, r.s));
 
 /** 不能省功：所有行 0 < η < 100 */
 function noSaving(even) {
@@ -250,7 +251,7 @@ function steeper(even) {
   for (const g of groupBy(even, (r) => `${r.surfaceLabel}|${r.G}`).values()) {
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
       const a = g[i], b = g[j];
-      if (Math.abs(kOf(a) - kOf(b)) < K_SPAN - kErr(a) - kErr(b) - EPS) continue;   // 倾斜程度相差不到 0.1（扣掉两行 k 各自的读数误差）      // 倾斜程度相差不到 0.1
+      if (Math.abs(kOf(a) - kOf(b)) < K_SPAN - kErr(a) - kErr(b) - EPS) continue;   // 倾斜程度相差不到 0.1（扣掉两行 k 各自的读数误差）
       const [lo, hi] = kOf(a) < kOf(b) ? [a, b] : [b, a];
       pairs++;
       const tol = 1 + spread(lo, hi), diff = hi.eta - lo.eta;
@@ -263,15 +264,15 @@ function steeper(even) {
     : `还不能判断：${head}（倾斜程度大的那行机械效率没有高出容差，最接近的一组还差 ${fmtNum(least, 2)} 个百分点）。` };
 }
 
-/** 与物重无关：同一接触面、倾斜程度相差 < 0.01 的一对行，物重相差 ≥ 0.9 N（至少差两个钩码），η 相差不超过 1 + e₁ + e₂ 个百分点（e 是每行自己的读数误差） */
+/** 与物重无关：同一接触面、倾斜程度相差 < 0.01 + kErr₁ + kErr₂ 的一对行，物重相差 ≥ 0.9 N（至少差两个钩码），η 相差不超过 1 + e₁ + e₂ 个百分点（e 是每行自己的读数误差） */
 function weightFree(even) {
   const head = '机械效率与物重无关';
   let pairs = 0, worst = 0;                              // 找到过几对；其中 η 相差最多的一对超出容差多少个百分点
   for (const g of groupBy(even, (r) => r.surfaceLabel).values()) {
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
       const a = g[i], b = g[j];
-      if (Math.abs(kOf(a) - kOf(b)) >= K_SAME - EPS) continue;     // 倾斜程度不同（k 是两个 0.1 cm 读数之比，0.21 − 0.2 在浮点下是 0.00999999999999998）
-      if (Math.abs(a.G - b.G) < G_SPAN - EPS) continue;           // 物重相差不到 1 N
+      if (Math.abs(kOf(a) - kOf(b)) >= K_SAME + kErr(a) + kErr(b) - EPS) continue;     // 倾斜程度不同（扣掉两行 k 各自的读数误差）
+      if (Math.abs(a.G - b.G) < G_SPAN - EPS) continue;           // 物重相差不到 0.9 N
       pairs++;
       const tol = 1 + rowErr(a) + rowErr(b), diff = Math.abs(a.eta - b.eta);
       if (diff <= tol + EPS) return { ok: true, text: `数据支持：${head}。` };
@@ -287,7 +288,7 @@ function weightFree(even) {
 export function conclude(rows) {
   const list = Array.isArray(rows) ? rows : [];
   const even = list.filter((r) => r && r.status === '匀速' && [r.F, r.s, r.hGain, r.G, r.eta].every(Number.isFinite) && r.s > 0);
-  const skipped = list.filter((r) => !(r && r.status === '匀速')).length;
+  const skipped = list.length - even.length;                        // 没计入的行：不是匀速，或数值不完整（匀速但数值坏掉的行也算在这里，不再悄悄丢掉）
   const items = [noSaving(even), steeper(even), weightFree(even)];
   const text = items.map((i) => i.text);
   if (skipped > 0) text.push(`另有 ${skipped} 组不是匀速，未计入。`);
