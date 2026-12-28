@@ -143,7 +143,7 @@ export class UI {
     for (const b of BENCHES) {
       if (!b.ready) continue;
       const runtime = new BenchRuntime(b.module, { save: false });
-      for (let i = 0; i < 720; i++) runtime.sim.step(runtime.state, 1 / 240);   // 预演 3 s，让器材处于自然状态
+      for (let i = 0; i < 720; i++) runtime.sim.step(runtime.state, 1 / 240, runtime.noise);   // 预演 3 s，让器材处于自然状态
       const view = b.module.build({ state: runtime.state, scene: this.stage.scene, hotspot: (s) => s, readouts: () => runtime.readouts() });
       view.sync(runtime.state, 0);
       const url = this.stage.thumbnail(view.group, { w: 360, h: 240 });

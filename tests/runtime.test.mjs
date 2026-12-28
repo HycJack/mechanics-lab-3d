@@ -458,3 +458,16 @@ test('存档恢复：末尾调用 bench.restore?.(state)；没有这个钩子的
   assert.doesNotThrow(() => leverRt.restore({ ops: { left: { n: 2 } } }));
   assert.equal(leverRt.getControl('ops.left.n'), 2);
 });
+
+test('内核的 step 收到读数误差开关（第三个参数）', () => {
+  const seen = [];
+  const spyBench = { ...bench, id: 'noise-spy', sim: { ...lever, step: (s, dt, noise) => { seen.push(noise); lever.step(s, dt); } } };
+  const rt = new BenchRuntime(spyBench, { save: false });
+  rt.step(1 / 60);                                  // 4 个整步
+  assert.equal(seen.length, 4);
+  assert.ok(seen.every((n) => n === true));         // 默认打开
+  rt.setNoise(false);
+  rt.step(1 / 60);
+  assert.equal(seen.length, 8);
+  assert.ok(seen.slice(4).every((n) => n === false));
+});

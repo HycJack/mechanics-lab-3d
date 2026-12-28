@@ -66,7 +66,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // 预演 t 秒（不等真实时间）
-for (let t = 0; t < num('t', 0); t += 1 / 240) runtime.sim.step(runtime.state, 1 / 240);
+for (let t = 0; t < num('t', 0); t += 1 / 240) runtime.sim.step(runtime.state, 1 / 240, runtime.noise);
 view.sync(runtime.state, 0);
 
 let last = performance.now();

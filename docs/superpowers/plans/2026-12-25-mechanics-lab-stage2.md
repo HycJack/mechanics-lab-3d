@@ -317,7 +317,7 @@
 - Create: `src/sim/buoyancy.js`、`tests/buoyancy.test.mjs`
 
 **Interfaces:**
-- 导出 `createState`、`sanitize`、`step`、`reset`、`readouts`、`capture`、`conclude`、`status`、`recordGate`，操作函数 `toggleHung(s)`、`pour(s)`、`emptyCylinder(s)`，以及常量：
+- 导出 `createState`、`sanitize`、`step`、`reset`、`readouts`、`capture`、`conclude`、`status`、`recordGate`，操作函数 `toggleHung(s)`、`pour(s)`、`emptyCylinder(s)`、`emptyBucket(s)`，以及常量：
   ```js
   export const LIQUIDS = { water: { label: '水', rho: 1.00 }, brine: { label: '盐水', rho: 1.10 }, alcohol: { label: '酒精', rho: 0.80 } };   // g/cm³
   export const OBJECTS = { al: { label: '铝圆柱', mass: 0.170, r: 2.0, h: 5.0 }, fe: { label: '铁圆柱', mass: 0.200, r: 1.6, h: 3.15 } };   // kg、cm
@@ -326,14 +326,15 @@
   ```
 - 状态：`ops: { liquid: 'water', object: 'al', depth: 0, hung: false, bucketVol: 0, cylVol: 0 }`；`dyn: { gAir: null, spilled: 0, weighed: null, poured: null, ctx: { liquid: 'water', object: 'al', g: 10 }, still: 0, fault: false }`。
 - 纯函数：`displaced(s)`（mL）、`buoyant(s)`（N）、`scaleA(s, noise)`（测力计 A 读数）、`scaleB(s, noise)`（测力计 B 读数或 null）。
-- `step(s, dt)`（规格 6.3）：
-  - 上下文变化（液体 / 物块 / g 与 `dyn.ctx` 不同）：换液体或物块时清空小桶与量筒；三种变化都清 `gAir`、`weighed`、`poured`、`spilled`；更新 `ctx`。
+- `step(s, dt, noise = true)`（规格 6.3；运行时把读数误差开关作为第三个参数传进来）：
+  - 上下文变化（液体 / 物块 / g 与 `dyn.ctx` 不同）：换液体或物块时清空小桶与量筒并清 `spilled`；三种变化都清 `gAir`、`weighed`、`poured`；更新 `ctx`。（换 g 不清 `spilled`：排开的体积与 g 无关，清了会让同一份液体再溢一次进桶。）
   - `V = displaced(s)`；`Δ = max(0, V − spilled)`；`!hung` 时 `bucketVol += Δ`；`spilled = max(spilled, V)`；`depth = 0` 时 `spilled = 0`。
   - `V` 与上次不同（记在 `dyn.lastV`）→ `weighed = poured = null`。
   - `depth = 0` 且稳定 `STILL_TIME` → `gAir = scaleA(s, noise)`。
-  - `hung` 且稳定 `STILL_TIME` → `weighed = { g: scaleB(s, noise), v: bucketVol }`。
+  - `hung`、稳定 `STILL_TIME` 且桶里液体与浸入深度对应（`|bucketVol − V| ≤ 0.5` 且 `|spilled − V| ≤ 0.5`，mL）→ `weighed = { g: scaleB(s, noise), v: bucketVol }`；不对应时 `weighed` 保持为空。
 - `pour(s)`：`weighed` 存在且 `bucketVol ≥ 1` 时 `poured = { v: bucketVol }`，`cylVol = bucketVol`，`bucketVol = 0`，`hung = false`；否则返回 false。
 - `emptyCylinder(s)`：`cylVol = 0`，`poured = null`。
+- `emptyBucket(s)`：`bucketVol = 0`，`weighed = null`，`hung = false`（倒掉小桶里的液体，小桶放回杯嘴下方）。
 - `toggleHung(s)`：`hung = !hung`；挂起时 `weighed = null`（要重新称）。
 - `status(s)` / `recordGate(s)`：规格 6.3 的表（按顺序取第一条）；都满足且稳定 → `可记录` / `null`。
 - `readouts` / `capture` / `conclude`：规格 6.4–6.6。行的 `Gd` 取 `weighed.g`，`V` 取 `poured.v`，`Fb = G − F′`（显示值相减）。
@@ -346,6 +347,7 @@
   - 小桶挂在测力计 B 上时再下放物块：桶里不增加。
   - 状态机：物块在空气中 / 没测物重 / 没称小桶 / 没倒入量筒 / 读数未稳定，各有文本；走完 1–4 步后 `可记录`。
   - 倒入量筒后再改深度 → `weighed` / `poured` 清空，不能记录；换液体 → 桶和量筒清空。
+  - 桶里液体与浸入深度不对应的三种来历（提出液面后又下放、小桶挂在测力计 B 上时继续下放、浸没后往上提）都不能称重，状态写明原因；`emptyBucket` 之后提出液面再下放，可以称。
   - 结论：三组不同深度，`|F浮 − G排| ≤ 0.2 N`；噪声开与关、g = 10 与 9.8 都成立。
 
 **Tests:** `npm test`。

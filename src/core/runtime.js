@@ -109,7 +109,7 @@ export class BenchRuntime {
     this.acc += Math.min(dt, 0.05) * this.timeScale;
     let n = 0;
     while (this.acc >= STEP && n < MAX_STEPS) {
-      this.sim.step(this.state, STEP);
+      this.sim.step(this.state, STEP, this.noise);   // 第三个参数：读数误差开关（需要它的内核才用，其余内核忽略）
       this.acc -= STEP;
       n++;
     }
