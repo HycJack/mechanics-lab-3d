@@ -12,7 +12,7 @@ export const CYLINDER = {
   footR: 2.6,                   // 底座半径
   footH: 0.8,                   // 底座高
   floor: 0.35,                  // 筒底玻璃厚
-  tubeH: 21.2,                  // 筒身高（cm）：0 刻度以上还有 2.36 cm
+  tubeH: 21.2,                  // 筒身高（cm）：筒内 0 刻度以上 20.85 cm，100 mL 刻度（18.84 cm）之上还有 2 cm
   max: 100,                     // 量程（mL）
   step: 2,                      // 分度（mL）
   area: Math.PI * 1.3 * 1.3,    // 筒内底面积（cm²）
