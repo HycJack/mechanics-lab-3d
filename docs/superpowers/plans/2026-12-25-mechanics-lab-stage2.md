@@ -300,6 +300,7 @@
 - `buildBucket() → THREE.Group`：直径 7 cm、高 6 cm，带提梁；`userData.setVolume(mL)`；`userData.handleTop`（提梁顶点，供悬挂）。
 - `buildCylinder() → THREE.Group`：0–100 mL、分度 2 mL、内径 2.6 cm；`userData.setVolume(mL)`。
 - 液体材质：水用 `M.water`；盐水加一点浑浊；酒精无色偏蓝。
+- 实现说明（Task 8 完成后补，评审时按这个看）：三种液体以 `M.water().clone()` 为底改成普通透明材质——透射材质装在透明玻璃里排不出"先液体后玻璃"的顺序，在深色墙前也几乎看不见；铁架台多了 `setArmHeight(i, y)`（Task 10 让测力计随物块下放时用，默认横杆高 35 / 39.5 cm，前提是溢水杯坐在底座上）；小桶与量筒多了 `setLiquid(key)`；满杯约 605 mL（杯底厚 0.3 cm）；小桶接水时中心要在杯嘴出水点之外 1.5 cm，水流才从提梁旁边落进桶里；量筒数字在全景里读不清，Task 10 定相机时要一并看。
 
 **Steps:**
 - [ ] 建模；量筒与溢水杯的刻度用 Canvas 贴图。
