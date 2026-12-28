@@ -118,6 +118,15 @@ export default {
       parent.add(m);
       return m;
     };
+    // 暂停时拖了拉环：动力学不走，手的低通状态直接跟到目标（夹在 sanitize 的同一范围里），示数按几何距离更新，
+    // 面板读数与刻度一致。只在拖动时做——电机开着时目标领先手 v·τ，暂停的瞬间不能把这段领先抹掉
+    const snapHand = (s) => {
+      const x = s.dyn.x * 100;
+      const h = Math.min(x + sim.HAND_MAX * 100, Math.max(x + sim.HAND_MIN * 100, s.ops.hand));
+      s.dyn.pull.x = h / 100;
+      s.dyn.pull.v = 0;
+      s.dyn.F = Math.max(0, h - x - sim.HAND_MIN * 100);
+    };
     // 拉环：贴在 z = 0 竖直面上的圆片（正反两面），跟随拉环移动
     const ring = scale.userData.ring;
     const ringHits = new THREE.Group();
@@ -174,6 +183,7 @@ export default {
       onDrag(s, { delta, first }) {
         if (first) grab.hand = s.ops.hand;
         s.ops.hand = grab.hand + along(delta);     // ops 里的长度用厘米
+        if (ctx.running && !ctx.running()) snapHand(s);   // 暂停时动力学不走：手直接跟到目标，模型才跟手
       },
     });
     // 筒身只挡点击、不做事：拾取只看热点对象，没有这一条时点到筒身会穿透到后面的板面，把接触面换掉
@@ -207,10 +217,8 @@ export default {
       scale.position.copy(incline.userData.pointAt(x, hook.y, at));
       scale.rotation.z = Math.PI / 2 + th;
       hookHit.scale.y = post.scale.y + 1.15;        // 立杆长度随板面高度与倾角变，代理跟着长
-      // 暂停时动力学不走：手的位置直接跟 ops.hand（否则暂停中拖拉环，模型不动），伸长量按几何距离画
-      const paused = ctx.running ? !ctx.running() : false;
-      if (paused) s.dyn.pull.x = s.ops.hand / 100;
-      scale.userData.setExtension(paused ? Math.max(0, (s.dyn.pull.x - s.dyn.x) * 100 - 12) : s.dyn.F);   // 1 N/cm：拉环在挂钩前方 12 + F 厘米
+      // 伸长量始终用内核的 dyn.F：暂停时它停在暂停那一刻（暂停中拖拉环由 snapHand 更新手的位置与 F）
+      scale.userData.setExtension(s.dyn.F);         // 1 N/cm：拉环在挂钩前方 12 + F 厘米
     }
 
     function labels(s) {

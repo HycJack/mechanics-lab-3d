@@ -144,11 +144,8 @@ try {
   /** 支架挂钩命中代理的正面（z = 7.15）上、托杆上方 1 cm 的一点：按在这里拖的就是挂钩 */
   const hookPoint = () => screenOf({ name: 'hook-hit', local: [0, 1, 7.15] });
   const hookPointUp = (dy) => screenOf({ name: 'hook-hit', local: [0, 1, 7.15] }, [0, dy, 0]);
-  /**
-   * 拉环圆片上偏离圆心 1 cm 的一点（可再加沿斜面的世界偏移）。不按圆心：圆心正好是拉杆端面所在的位置，
-   * 射线在那里同时碰到圆片和拉杆端面（同一深度），拾取到谁取决于浮点噪声（摩擦试验台同样偏离圆心按）
-   */
-  const ringPoint = (offset = [0, 0, 0]) => screenOf({ name: 'ring-hit' }, [0.8 + offset[0], 0.6 + offset[1], 0]);
+  /** 拉环圆片的圆心（可再加沿斜面的世界偏移）。圆片比拉杆端面靠近相机 1 mm，圆心处拾取到的一定是拉环 */
+  const ringPoint = (offset = [0, 0, 0]) => screenOf({ name: 'ring-hit' }, offset);
   const wirePoint = () => screenOf({ name: 'ring', local: [0, 0.5, 0.08] });   // 拉环钢丝的前表面
   const weightPoint = () => screenOf({ name: 'weights', index: 0, local: [0, -1.85, 0.8] });   // 最前面那只钩码的圆柱正面
   const labels = () => lab(() => [...document.querySelectorAll('#labels .label')].map((t) => ({ text: t.textContent, hidden: t.hidden })));
@@ -231,7 +228,7 @@ try {
   await drag(await ringPoint(), await ringPoint(along(2)));
   await frames(2);
   s = await snap(); m = await model();
-  check(`暂停时按在拉环圆片上（偏离圆心 1 cm）沿斜面拖 2 cm：拉环模型立即跟手（手在 ${X0 + 20} cm，测力计按几何距离伸长 3 cm），内核时间不走`, s.t === t0 && near(s.hand, X0 + 20, 0.01) && nearAt(m.ring, onBoard(X0 + 20, 1.5, 23), 0.02), `t = ${s.t}，hand = ${s.hand}，拉环模型 ${m.ring}`);
+  check(`暂停时按在拉环圆片的圆心沿斜面拖 2 cm：拉环模型立即跟手（手在 ${X0 + 20} cm，测力计按几何距离伸长 3 cm），内核时间不走`, s.t === t0 && near(s.hand, X0 + 20, 0.01) && nearAt(m.ring, onBoard(X0 + 20, 1.5, 23), 0.02), `t = ${s.t}，hand = ${s.hand}，拉环模型 ${m.ring}`);
   await page.click('#btn-run');
   await click(await blockPoint(), { button: 'right' });
   s = await snap();
@@ -270,6 +267,20 @@ try {
   check('匀速时测力计模型跟着伸长：拉环在挂钩前方 12 + F 厘米（沿斜面）', nearAt(m.ring, onBoard(s.x * 100 + 12 + s.Fraw, 1.5, 30), 0.02) && nearAt(m.hook, onBoard(s.x * 100, 1.5, 30), 0.02), `拉环 ${m.ring}，挂钩 ${m.hook}，F = ${s.Fraw}`);
   tags = await labels();
   check('匀速时浮标：F = 面板读数，G = 1.00 N，η 是一个百分数', tags.length === 3 && tags.every((t) => !t.hidden) && tags[0].text === `F = ${s.F.toFixed(1)} N` && tags[1].text === 'G = 1.00 N' && /^η = \d+\.\d %$/.test(tags[2].text), JSON.stringify(tags));
+  // 电机开着时目标领先手 v·τ：暂停不能把这段领先抹掉（否则拉环会跳、示数会变）。
+  // 在页面里一次完成"点暂停 + 读状态"，中间不隔帧
+  const paused = await lab(() => {
+    const { THREE, app } = window.__lab;
+    document.getElementById('btn-run').click();
+    const ring = app.view.group.getObjectByName('spring-scale').userData.ring.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(4));
+    return { t: app.runtime.state.t, F: app.runtime.state.dyn.F, ring, running: app.runtime.running };
+  });
+  await frames(3);
+  s = await snap(); m = await model();
+  check('匀速时点「暂停」：拉环模型、示数都不变，内核时间不走', paused.running === false && s.running === false && s.t === paused.t && nearAt(m.ring, paused.ring, 5e-4) && s.Fraw === paused.F, `t = ${s.t}，拉环 ${paused.ring} → ${m.ring}，F = ${paused.F} → ${s.Fraw}`);
+  await page.click('#btn-run');
+  await frames(2);
+  await waitStatus('匀速');
   await page.click('#btn-record');
   const row1 = await lab(() => window.__lab.app.runtime.rows[0]);
   check('点「记录」→ 1 行：G 1.00、木板、匀速、F 在 {0.5, 0.6} 里、s ≥ 10 cm、k ≈ 0.3', (await snap()).rows === 1 && near(row1.G, 1, 1e-9) && row1.surfaceLabel === '木板' && row1.surface === 'wood' && row1.status === '匀速' && [0.5, 0.6].includes(row1.F) && row1.s >= 10 && near(row1.k, 0.3, 0.02), JSON.stringify(row1));

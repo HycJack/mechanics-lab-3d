@@ -193,6 +193,20 @@ try {
   check('匀速时测力计模型跟着伸长：拉环在挂钩前方 12 + F 厘米', near(m.ring[0], s.x * 100 - 40 + 12 + s.Fraw, 0.02) && near(m.hook[0], s.x * 100 - 40, 0.02), `拉环 x = ${m.ring[0]}，挂钩 x = ${m.hook[0]}，F = ${s.Fraw}`);
   tags = await labels();
   check('匀速时浮标：F = 0.3 N，v = 4.0 cm/s', tags.map((t) => t.text).join(' | ') === 'F = 0.3 N | N = 1.00 N | v = 4.0 cm/s' && tags.every((t) => !t.hidden), JSON.stringify(tags));
+  // 电机开着时目标领先手 v·τ：暂停不能把这段领先抹掉（否则拉环会跳、示数会变）。
+  // 在页面里一次完成"点暂停 + 读状态"，中间不隔帧
+  const paused = await lab(() => {
+    const { THREE, app } = window.__lab;
+    document.getElementById('btn-run').click();
+    const ring = app.view.group.getObjectByName('spring-scale').userData.ring.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(4));
+    return { t: app.runtime.state.t, F: app.runtime.state.dyn.F, ring, running: app.runtime.running };
+  });
+  await frames(3);
+  s = await snap(); m = await model();
+  check('匀速时点「暂停」：拉环模型、示数都不变，内核时间不走', paused.running === false && s.running === false && s.t === paused.t && near(m.ring[0], paused.ring[0], 5e-4) && s.Fraw === paused.F, `t = ${s.t}，拉环 x ${paused.ring[0]} → ${m.ring[0]}，F = ${paused.F} → ${s.Fraw}`);
+  await page.click('#btn-run');
+  await frames(2);
+  await waitStatus('匀速');
   await page.click('#btn-record');
   const row1 = await lab(() => window.__lab.app.runtime.rows[0]);
   check('点「记录」→ 1 行：F 0.3、N 1.00、m 100、木板、40 cm²、匀速', (await snap()).rows === 1 && near(row1.F, 0.3, 1e-9) && row1.N === 1 && row1.m === 100 && row1.surfaceLabel === '木板' && row1.area === 40 && row1.status === '匀速' && row1.surface === 'wood', JSON.stringify(row1));

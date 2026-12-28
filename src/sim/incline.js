@@ -78,7 +78,7 @@ export function reset(s) {
   return s;
 }
 
-/** 把木块放到 x（m，夹回 [0.05, 0.83]）；拉环跟着退到 12 cm 处（测力计松弛，读数归零） */
+/** 把木块放到 x（m，夹回 [0.09, 0.83]）；拉环跟着退到 12 cm 处（测力计松弛，读数归零） */
 export function place(s, x) {
   const d = s.dyn;
   const nx = +x;                                           // 数字字符串照收（与 sanitize 一致）
@@ -178,7 +178,7 @@ export function readouts(s, noise = false) {
   const sin = o.h / 100 / L, cos = Math.sqrt(1 - sin * sin);
   const ideal = G * (sin + SURFACES[o.surface].mu * cos);          // 匀速上坡的理想拉力
   const F = quantize(pointer(settle(d, d.F, ideal)), F_STEP, noise) + 0;   // + 0：别把 −0 写进读数
-  const sCm = quantize((d.x - X0) * 100, S_STEP, noise) + 0;      // s = x − 0.05（规格 5.3）
+  const sCm = quantize((d.x - X0) * 100, S_STEP, noise) + 0;      // s = x − X0（规格 5.3）
   const hCm = quantize((d.x - X0) * sin * 100, S_STEP, noise) + 0;   // h′ = s·sinθ
   const Gd = quantize(G, 0.01, false);
   const Wu = quantize((Gd * hCm) / 100, 0.001, false) + 0, Wt = quantize((F * sCm) / 100, 0.001, false) + 0;               // W有 = G·h′、W总 = F·s（J）：由显示值算出，按 0.001 J 取整；η 再由这两个取整后的值算，表里的三列自己就对得上

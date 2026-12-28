@@ -266,7 +266,7 @@
 - `controls`：`g`（select）、`斜面高度`（`range`，path `ops.h`，10–30，step 0.5，unit cm）、`钩码个数`（stepper）、`匀速拖动`（toggle）、`速度`（choice，`disabledWhen` 同 friction）。
 - 热点（规格 5.2）：支架挂钩拖动（`plane: 'xy'`，写 `ops.h`）；钩码单击 / 右键；板面单击（切换木板 / 棉布）；木块拖动（沿斜面，`sim.place`）、右键 / Shift+单击（放回起点）；拉环拖动（沿斜面方向，写 `ops.hand`）。
 - `sync`：斜面 `setHeight(ops.h)`、`setSurface`；木块与钩码放在 `incline.userData.pointAt(x·100, top)`（返回世界坐标）；测力计沿斜面方向；浮标 F、G、η。
-- `recordGate(state)`：`sim.status(state)` 不是 `匀速` 时返回 `还没有匀速：${status}`；`已到终点` 时返回 `木块已到坡顶，把它拖回坡底再测`；沿斜面拉过的距离 `s = dyn.x − 0.05` 不到 0.10 m 时返回 `沿斜面拉过的距离还不到 10 cm，再往上拉一点再记录`（s 太短时 h′ 的一格误差会主导效率）；否则 `null`。
+- `recordGate(state)`：`sim.status(state)` 不是 `匀速` 时返回 `还没有匀速：${status}`；`已到终点` 时返回 `木块已到坡顶，把它拖回坡底再测`；沿斜面拉过的距离 `s = dyn.x − sim.X0` 不到 0.10 m 时返回 `沿斜面拉过的距离还不到 10 cm，再往上拉一点再记录`（s 太短时 h′ 的一格误差会主导效率）；否则 `null`。
 - `controlHint`：`调高度：拖动支架挂钩（或用面板滑块）；放回坡底：右键木块；换接触面：单击板面。`
 - `restore(state)`：`ops.hand = (sim.X0 + sim.HAND_MIN) * 100`、`ops.motor.on = false`（内核没有同名的导出，试验台自己写）。
 
