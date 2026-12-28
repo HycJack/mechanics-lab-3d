@@ -30,6 +30,7 @@ const STATUS = {
   air: '物块在空气中', noG: '还没有测物重（把物块提到液面上）',
   mismatch: '小桶里的液体与浸入深度不对应（把物块提出液面、倒掉小桶里的液体，再重新下放）',
   noWeigh: '小桶还没挂到测力计 B 称重',
+  full: '量筒装不下了（先单击量筒倒掉里面的液体）',
   noPour: '还没把桶里的液体倒入量筒', unsettled: '读数未稳定', ok: '可记录',
 };
 
@@ -211,7 +212,7 @@ test('小桶挂在测力计 B 上时再下放物块：桶里不增加（溢出�
   assert.equal(buoyancy.status(e), STATUS.mismatch);
 });
 
-test('状态机：六条原因各有文本（按顺序取第一条）；走完测物重 → 浸入 → 称小桶 → 倒入量筒后为 可记录', () => {
+test('状态机：七条原因各有文本（按顺序取第一条）；走完测物重 → 浸入 → 称小桶 → 倒入量筒后为 可记录', () => {
   const s = make({}, { g: 10 });
   assert.equal(buoyancy.status(s), STATUS.air);                 // 1. 物块在空气中
   s.ops.depth = 2.5; run(s, 0.1);                              // 没等读数稳定就浸下去：没测到物重（小桶接住 31.4 mL）
@@ -274,6 +275,8 @@ test('状态机：六条原因各有文本（按顺序取第一条）；走完�
     [(x) => { x.dyn.gAir = 1.7; x.ops.bucketVol += 5; }, STATUS.mismatch],
     [(x) => { x.ops.bucketVol -= 5; }, STATUS.noWeigh],
     [(x) => { x.dyn.weighed = { g: 0.3, v: 31.4 }; x.dyn.poured = null; }, STATUS.noPour],
+    [(x) => { x.ops.cylVol = 80; }, STATUS.full],                // 量筒里 80 mL + 桶里 31.4 mL
+    [(x) => { x.ops.cylVol = 0; }, STATUS.noPour],
     [(x) => { x.dyn.poured = { v: 31.4 }; x.dyn.still = 0; }, STATUS.unsettled],
     [(x) => { x.dyn.still = STILL; }, null],
   ]) {
@@ -376,6 +379,52 @@ test('对应检查的容差：桶里液体、已溢出体积与当前排开体�
   air.ops.bucketVol = 0.5000001; run(air, STILL + 0.1);
   assert.equal(air.dyn.weighed, null);
   assert.equal(buoyancy.status(air), STATUS.air);
+});
+
+test('量筒装不下：cylVol + bucketVol 超过 100 mL 时不能倒入，状态写明原因；倒掉量筒后可以倒', () => {
+  const s = make({}, { g: 10 });
+  measure(s, 5);                                               // 浸没一轮：量筒里 62.8 mL
+  near(s.ops.cylVol, 62.83185307179586, 1e-9, '第一轮量筒: ');
+  spill(s, 5);                                                 // 提出液面再浸没：桶里又是 62.8 mL
+  buoyancy.toggleHung(s); run(s, STILL + 0.1);                 // 称重
+  assertWeighed(s.dyn.weighed, 0.6, 62.83185307179586, '第二轮: ');
+  assert.equal(buoyancy.status(s), STATUS.full);               // 62.8 + 62.8 = 125.7 mL > 100 mL
+  assert.equal(buoyancy.recordGate(s), STATUS.full);
+  assert.equal(txt(s, 'status'), STATUS.full);
+  const before = JSON.stringify(s);
+  assert.equal(buoyancy.pour(s), false);                       // 倒不进去
+  assert.equal(JSON.stringify(s), before);                     // 状态一点不变
+  buoyancy.emptyCylinder(s);                                   // 单击量筒倒掉
+  assert.equal(s.ops.cylVol, 0);
+  assert.equal(s.dyn.poured, null);
+  assert.equal(s.dyn.weighed !== null, true);
+  assert.equal(buoyancy.status(s), STATUS.noPour);
+  assert.equal(buoyancy.pour(s), true);
+  near(s.ops.cylVol, 62.83185307179586, 1e-9, '倒掉后再倒: ');
+  assert.equal(s.ops.bucketVol, 0);
+  run(s, STILL + 0.1);
+  assert.equal(buoyancy.status(s), STATUS.ok);
+  assert.deepEqual(buoyancy.capture(s), expectRow('al', 'water', 10, 5, false));
+  // 边界：合计 99.9 mL 可以倒，100.6 mL 不行；状态在合计超过 100 mL 时就写"量筒装不下了"
+  const B = vol('al', 5);
+  const probe = (cyl) => {
+    const t = make({}, { g: 10 });
+    spill(t, 5);
+    buoyancy.toggleHung(t); run(t, STILL + 0.1);
+    t.ops.cylVol = cyl;
+    return t;
+  };
+  const fits = probe(99.9 - B), over = probe(100.6 - B);
+  assert.equal(buoyancy.status(fits), STATUS.noPour);
+  assert.equal(buoyancy.pour(fits), true);
+  assert.equal(buoyancy.status(over), STATUS.full);
+  assert.equal(buoyancy.pour(over), false);
+  // 顺序：还没称重时先报"小桶还没挂到测力计 B 称重"，称过了才轮到"量筒装不下了"
+  const loose = make({}, { g: 10 });
+  spill(loose, 5);
+  loose.ops.cylVol = 62.83185307179586;
+  assert.equal(buoyancy.status(loose), STATUS.noWeigh);
+  assert.equal(buoyancy.pour(loose), false);
 });
 
 test('作废：倒入量筒后再改深度 → weighed / poured 清空，不能记录（深度没变则不清）', () => {
@@ -782,6 +831,10 @@ test('sanitize：depth 夹回 [0, 6]（不取整）；越界夹回、非法值�
   assert.equal(make({ depth: 0 }).ops.depth, 0);
   assert.equal(make({ depth: 6 }).ops.depth, 6);
   assert.equal(make({ depth: 2.5371 }).ops.depth, 2.5371);      // 连续拖动的深度：原样保留
+  assert.equal(make({ depth: 0.0003 }).ops.depth, 0);          // 极小的深度按 0 处理（与状态表的"物块在空气中"一致）
+  assert.equal(make({ depth: 0.00049 }).ops.depth, 0);
+  assert.equal(make({ depth: 0.0005 }).ops.depth, 0.0005);      // 正好 0.0005 不算
+  assert.equal(make({ depth: -0.0003 }).ops.depth, 0);
   assert.equal(make({ depth: '2.5' }).ops.depth, 2.5);
   assert.equal(make({ depth: NaN }).ops.depth, 0);
   assert.equal(make({ depth: Infinity }).ops.depth, 0);

@@ -22,6 +22,8 @@ const TIE_BAND = 0.03;             // 离"两格正中间"多近算压线（格�
 const AIR_EPS = 0.0005;            // depth 小于它，状态就算"物块在空气中"（cm，规格 6.3 的状态表）
 const POUR_MIN = 1;                // 桶里至少 1 mL 才倒得进量筒（规格 6.3）
 const MATCH_EPS = 0.5;             // 小桶里的液体、已溢出体积与当前排开体积相差不超过这么多才算对应（mL，规格 6.3）
+const CYL_MAX = 100;               // 量筒量程（mL，规格 6.1）
+const CYL_EPS = 0.5;               // 倒入时"装得下"的容差（mL）：量筒里已有的 + 桶里的不超过 100.5 mL
 const TOL = 0.2;                   // 结论容差：|F浮 − G排| ≤ 0.2 N（规格 6.6）
 const V_SPAN = 5;                  // 结论要求两组 V 至少相差 5 mL（规格 6.6）
 const MIN_ROWS = 3;                // 结论至少要 3 行可记录的数据（规格 6.6）
@@ -62,9 +64,11 @@ export function sanitize(s) {
   const o = s.ops;
   if (!Object.hasOwn(LIQUIDS, o.liquid)) o.liquid = 'water';
   if (!Object.hasOwn(OBJECTS, o.object)) o.object = 'al';
-  // 浸入深度：有限数夹回 [0, 6]（cm，连续拖动的值原样保留）；其余（NaN、±Infinity、非数字）回 0（物块在液面上）
+  // 浸入深度：有限数夹回 [0, 6]（cm，连续拖动的值原样保留）；其余（NaN、±Infinity、非数字）回 0（物块在液面上）。
+  // 不到 AIR_EPS 的按 0 处理：状态表把 depth < 0.0005 算作"物块在空气中"，step 也只在 depth = 0 时补满溢水杯、重测物重，两边要一致
   const depth = +o.depth;
-  o.depth = Number.isFinite(depth) ? clamp(depth, 0, DEPTH_MAX) : 0;
+  const d = Number.isFinite(depth) ? clamp(depth, 0, DEPTH_MAX) : 0;
+  o.depth = d < AIR_EPS ? 0 : d;
   o.hung = o.hung === true;
   o.bucketVol = nonNeg(o.bucketVol);
   o.cylVol = nonNeg(o.cylVol);
@@ -191,10 +195,10 @@ export function toggleHung(s) {
   return s;
 }
 
-/** 把桶里的液体倒入量筒并放回杯嘴下方：需要已经称过重、桶里至少 1 mL。成功返回 true，失败什么都不改 */
+/** 把桶里的液体倒入量筒并放回杯嘴下方：需要已经称过重、桶里至少 1 mL、量筒装得下（量筒里已有的 + 桶里的 ≤ 100.5 mL）。成功返回 true，失败什么都不改 */
 export function pour(s) {
   const o = s.ops, d = s.dyn;
-  if (!hasWeighed(d.weighed) || !(o.bucketVol >= POUR_MIN)) return false;
+  if (!hasWeighed(d.weighed) || !(o.bucketVol >= POUR_MIN) || o.cylVol + o.bucketVol > CYL_MAX + CYL_EPS) return false;
   d.poured = { v: o.bucketVol };
   o.cylVol = o.bucketVol; o.bucketVol = 0; o.hung = false;
   d.still = 0;
@@ -226,6 +230,7 @@ export function status(s) {
   if (!isNum(d.gAir)) return '还没有测物重（把物块提到液面上）';
   if (!hasWeighed(d.weighed) && !bucketMatches(s)) return '小桶里的液体与浸入深度不对应（把物块提出液面、倒掉小桶里的液体，再重新下放）';
   if (!hasWeighed(d.weighed)) return '小桶还没挂到测力计 B 称重';
+  if (!hasPoured(d.poured) && o.cylVol + o.bucketVol > CYL_MAX) return '量筒装不下了（先单击量筒倒掉里面的液体）';
   if (!hasPoured(d.poured)) return '还没把桶里的液体倒入量筒';
   if (!(d.still >= STILL_TIME)) return '读数未稳定';
   return RECORDABLE;
