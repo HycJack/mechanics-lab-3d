@@ -63,12 +63,12 @@ export default {
     if (st === '匀速') return null;
     if (st === '已到终点') return '木块已到终点，把它拖回起点再测';
     const o = state.ops;
-    // 这个组合在规格给定的模型里永远到不了匀速（Task 3 实测：停 0.25 s、猛冲 1 cm、再停住）
-    if (o.motor.speed === 2 && o.surface === 'towel' && o.n >= 3) return '慢档 + 毛巾 + 3 个以上钩码：木块走走停停（黏滑），示数不稳，换中档再记录';
+    // 这个组合在规格给定的模型里永远到不了匀速（Task 3 实测：停 0.25 s、猛冲 1 cm、再停住）；电机没开时不说这句
+    if (o.motor.on && o.motor.speed === 2 && o.surface === 'towel' && o.n >= 3) return '慢档 + 毛巾 + 3 个以上钩码：木块走走停停（黏滑），示数不稳，换中档再记录';
     return `还没有匀速：${st}`;
   },
 
-  /** 存档恢复后整理位置相关的 ops。内核没有同名的导出（见报告），这里按规格 §4.3 写：存档里没有木块位置，木块总从起点开始 */
+  /** 存档恢复后整理位置相关的 ops（规格 §4.3）：存档里没有木块位置，木块总从起点开始，手放回 22 cm、电机关掉 */
   restore(state) {
     state.ops.hand = (sim.X0 + sim.HAND_MIN) * 100;
     if (state.ops.motor) state.ops.motor.on = false;
@@ -182,7 +182,10 @@ export default {
         w.position.set(WEIGHT_X, block.userData.topY + WEIGHT.r * (1 + 2 * layer), flat ? WEIGHT_Z[i & 1] : 0);
       }
       scale.position.set(hookX, top + hook.y, 0);
-      scale.userData.setExtension(s.dyn.F);         // 1 N/cm：拉环在挂钩前方 12 + F 厘米
+      // 暂停时动力学不走：手的位置直接跟 ops.hand（否则暂停中拖拉环，模型不动），伸长量按几何距离画
+      const paused = ctx.running ? !ctx.running() : false;
+      if (paused) s.dyn.pull.x = s.ops.hand / 100;
+      scale.userData.setExtension(paused ? Math.max(0, (s.dyn.pull.x - s.dyn.x) * 100 - 12) : s.dyn.F);   // 1 N/cm：拉环在挂钩前方 12 + F 厘米
     }
 
     function labels(s) {

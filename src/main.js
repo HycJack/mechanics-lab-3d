@@ -54,6 +54,7 @@ const app = {
         scene: stage.scene,
         hotspot: (spec) => { hotspots.push(spec); return spec; },
         readouts: () => runtime.readouts(),
+        running: () => runtime.running,          // 试验台在暂停时也要让模型跟手（预览页没有这一项，可选）
       });
       app.view = view;
       stage.scene.add(view.group);

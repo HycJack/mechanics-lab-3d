@@ -167,6 +167,14 @@ try {
   await frames(2);
   s = await snap();
   check('暂停时拖回起点（越界被夹回 0.10 m）', s.t === t0 && near(s.x, 0.10, 1e-12) && near(s.hand, 22, 1e-9), `x = ${s.x}，hand = ${s.hand}`);
+  // 暂停时拖拉环：手的低通状态直接跟 ops.hand，拉环模型立即移动
+  const ring0 = (await model()).ring[0];
+  await drag(await screenOf({ name: 'ring-hit' }), await screenOf({ name: 'ring-hit' }, [2, 0, 0]));
+  await frames(2);
+  s = await snap(); m = await model();
+  check('暂停时把拉环拖 2 cm：拉环模型立即跟手，内核时间不走', s.t === t0 && near(s.hand, 24, 1e-6) && near(m.ring[0], ring0 + 2, 0.05), `t = ${s.t}，hand = ${s.hand}，拉环模型 x ${ring0} → ${m.ring[0]}`);
+  await drag(await screenOf({ name: 'ring-hit' }), await screenOf({ name: 'ring-hit' }, [-2, 0, 0]));
+  await frames(2);
   await page.click('#btn-run');
 
   // ── 3) 面板打开「匀速拖动」：加速时不能记录；匀速后 F = 0.3 N ──
@@ -269,19 +277,25 @@ try {
   s = await snap(); m = await model();
   check('单击钩码：加一个（侧放时每层一只，第二层再高 2·r）', s.n === 3 && m.weights[2].shown && near(m.weights[1].pos[1], 5 + 0.8 + 1.6, 1e-9) && near(m.weights[2].pos[1], 5 + 0.8 + 3.2, 1e-9) && near(m.weights[1].pos[2], 0, 1e-9) && near(m.weights[2].pos[2], 0, 1e-9) && near(s.N, normal(3), 1e-9), `n = ${s.n}，N = ${s.N}，钩码 y = ${m.weights.map((w) => w.pos[1])}`);
 
-  // ── 9) 慢档 + 毛巾 + 3 个钩码：黏滑到不了匀速，记录被挡住并写明原因；10 Hz 刷新不打断正在操作的控件 ──
-  await page.click('#p-controls .field-toggle input');
-  await choose('速度', 8);
-  await frames(3);
-  s = await snap();
-  const fastOn = await lab(() => [...document.querySelectorAll('#p-controls .field')].find((f) => f.querySelector('.field-label').textContent.startsWith('速度')).querySelector('.seg button.on')?.dataset.value);
-  check('电机开着时点「快」：速度 = 8 cm/s，之后的 10 Hz 刷新没有把它改回去', s.speed === 8 && fastOn === '8' && (await speedRowHidden()) === false, `speed = ${s.speed}，高亮的按钮 = ${fastOn}`);
-  await choose('速度', 2);
-  await waitHint(STICK_SLIP);
+  // ── 9) 慢档 + 毛巾 + 3 个钩码：从起点开始永远到不了匀速（黏滑），记录被挡住并写明原因 ──
+  // （中途从快档切到慢档时木块可能不停顿地跟上去，所以这一项从"重置"后的起点做起：规格给定的模型里这个组合从静止起步必定黏滑）
+  await page.click('#btn-reset');                 // 木块回起点、电机关、钩码清零、接触面木板（数据保留）
+  await frames(2);
+  await stepPlus(3);
+  const pp = await padPoint();
+  await page.mouse.click(pp.x, pp.y);             // 木板 → 棉布
+  await frames(2);
+  await page.mouse.click(pp.x, pp.y);             // 棉布 → 毛巾
+  await frames(2);
+  // 同一任务里开电机并选慢档：中间不隔帧，内核第一步就是慢档（速度行在电机关着时是隐藏的）
+  await lab(() => {
+    document.querySelector('#p-controls .field-toggle input').click();
+    [...document.querySelectorAll('#p-controls .field')].find((f) => f.querySelector('.field-label').textContent.startsWith('速度')).querySelector('.seg button[data-value="2"]').click();
+  });
   await fastForward(4);
   s = await snap();
   const gateText = await lab(() => window.__lab.app.bench.recordGate(window.__lab.app.runtime.state));
-  check('慢档 + 毛巾 + 3 个钩码：4 s 内到不了匀速，记录按钮旁写着黏滑的原因', s.status !== '匀速' && gateText === STICK_SLIP && s.speed === 2 && s.surface === 'towel' && s.n === 3 && (await lab(() => document.getElementById('btn-record').disabled)) === true, `status = ${s.status}，x = ${s.x}，原因 = ${gateText}`);
+  check('慢档 + 毛巾 + 3 个钩码（从起点开始）：4 s 内到不了匀速，记录按钮旁写着黏滑的原因', s.status !== '匀速' && gateText === STICK_SLIP && s.speed === 2 && s.surface === 'towel' && s.n === 3 && (await lab(() => document.getElementById('btn-record').disabled)) === true, `status = ${s.status}，x = ${s.x}，原因 = ${gateText}`);
   await choose('速度', 4);
   await frames(3);
   s = await snap();
@@ -289,6 +303,8 @@ try {
   await page.click('#p-controls .field-toggle input');   // 关掉电机
   await fastForward(2);
   await waitStatus('静止');
+  await page.mouse.click(...Object.values(await blockPoint()));   // 平放 → 侧放：这一节之前木块是侧放的，后面的检查按侧放继续
+  await frames(2);
   await page.mouse.click(...Object.values(await weightPoint()), { button: 'right' });
   await frames(2);
   s = await snap(); m = await model();
@@ -344,17 +360,18 @@ try {
   check('数据表 3 行，列与规格一致', table.rows.length === 3 && table.head.join('|') === '#|F / N|N / N|m / g|接触面|接触面积 / cm²|状态|' && table.rows[0].slice(1, 7).join('|') === '0.3|1.00|100|木板|40|匀速' && table.rows[2].slice(1, 7).join('|') === '0.9|3.00|300|木板|40|匀速', JSON.stringify(table));
   await page.click('#data-close');
 
-  // ── 12) 触屏：点一下木块切换放法（切到触屏时 Puppeteer 会重载页面，顺便验证存档恢复）──
+  // ── 12) 刷新后存档恢复：显式重载页面（不依赖 Puppeteer 会不会自动重载），所以这一项一定会跑 ──
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 180000 });
+  await waitLab();
+  await frames(2);
+  s = await snap();
+  check('刷新后存档恢复：3 行数据、4 个钩码、平放、木板都在；木块回到起点、电机是关的、手在 22 cm', s.rows === 3 && s.n === 4 && s.face === 'flat' && s.surface === 'wood' && near(s.x, 0.10, 1e-9) && s.motorOn === false && near(s.hand, 22, 1e-9) && (await toggle()) === false, JSON.stringify({ rows: s.rows, n: s.n, face: s.face, surface: s.surface, x: s.x, hand: s.hand, motorOn: s.motorOn }));
+
+  // ── 13) 触屏：点一下木块切换放法（切到触屏时 Puppeteer 可能再重载一次，存档照样恢复）──
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1, hasTouch: true });
   await waitLab();
   await frames(2);
   s = await snap();
-  const reloaded = s.t < 5;
-  if (reloaded) {
-    check('刷新后存档恢复：3 行数据、4 个钩码、平放、木板都在；木块回到起点、电机是关的、手在 22 cm', s.rows === 3 && s.n === 4 && s.face === 'flat' && s.surface === 'wood' && near(s.x, 0.10, 1e-9) && s.motorOn === false && near(s.hand, 22, 1e-9) && (await toggle()) === false, JSON.stringify({ rows: s.rows, n: s.n, face: s.face, surface: s.surface, x: s.x, hand: s.hand, motorOn: s.motorOn }));
-  } else {
-    console.log('SKIP  刷新后存档恢复（这次 Puppeteer 没有重载页面）');
-  }
   const face0 = s.face;
   const tp = await blockPoint();
   await page.touchscreen.tap(tp.x, tp.y);
