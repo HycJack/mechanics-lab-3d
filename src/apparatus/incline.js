@@ -58,26 +58,25 @@ function chamferedPlate(shape, thick, { bevel = 0.05, curveSegments = 8 } = {}) 
   return geo;
 }
 
-/** 板面刻度贴花（透明底）：0 在铰链端，刻度线贴着靠观察者（+z）的一条边，数字在线的内侧 */
-function boardScaleTexture({ length, strip, ppm = 24 }) {
+/** 板面刻度贴花（透明底）：0 在铰链端，厘米刻度，刻度线贴着靠观察者（+z）的一条边，数字在线的内侧（与杠杆尺同一套画法） */
+function boardScaleTexture({ length, strip, ppm = 30 }) {
   const W = Math.round(length * ppm);
   const H = Math.round(strip * ppm);
   const [c, g] = makeCanvas(W, H);
   const ink = '#1d140a';
   g.fillStyle = ink;
   g.fillRect(0, H - 2, W, 2);                                        // 沿边的基线
-  for (let mm = 0; mm <= length * 10; mm++) {
-    const major = mm % 10 === 0;
-    const mid = mm % 5 === 0;
-    const len = Math.round((major ? 0.62 : mid ? 0.46 : 0.3) * ppm);
-    g.fillRect(Math.round((mm / 10) * ppm) - (major ? 2 : 1), H - len, major ? 4 : 2, len);
+  for (let cm = 0; cm <= length; cm++) {
+    const major = cm % 5 === 0;
+    const len = Math.round((major ? 0.75 : 0.45) * ppm);
+    g.fillRect(Math.round(cm * ppm) - (major ? 2 : 1), H - len, major ? 5 : 3, len);
   }
   for (let cm = 0; cm <= length; cm += 5) {
     const x = Math.round(cm * ppm);
     const dx = cm === 0 ? 0.5 * ppm : cm === length ? -0.5 * ppm : 0;   // 两端的数字往里收，免得被板端切掉
-    drawText(g, String(cm), x + dx, H - Math.round(1.08 * ppm), { size: Math.round(0.62 * ppm), weight: 700, color: ink, font: FONT_NUM });
+    drawText(g, String(cm), x + dx, H - Math.round(1.2 * ppm), { size: Math.round(0.62 * ppm), weight: 700, color: ink, font: FONT_NUM });
   }
-  drawText(g, 'cm', W - Math.round(0.55 * ppm), H - Math.round(1.72 * ppm), { size: Math.round(0.36 * ppm), weight: 700, color: ink, font: FONT_NUM });
+  drawText(g, 'cm', W - Math.round(0.55 * ppm), H - Math.round(1.8 * ppm), { size: Math.round(0.34 * ppm), weight: 700, color: ink, font: FONT_NUM });
   return toTexture(c, { aniso: 16 });
 }
 
@@ -195,7 +194,7 @@ export function buildIncline({ length = INCLINE.length, width = INCLINE.width, t
   support.add(mesh(latheGeometry([[1.5, 0.78], [1.5, 0.9], [1.1, 1.05], [0.8, 1.5], [0.7, 1.6], [0.62, 1.62]], 48), M.castIron(), { name: 'support-neck' }));
   support.add(mesh(cylGeometry(0.62, TUBE_TOP - TUBE_Y0, 40), M.steelBrushed(), { pos: [0, TUBE_Y0, 0], name: 'support-tube' }));
   support.add(mesh(latheGeometry([[0.62, 0], [0.98, 0.06], [0.98, 0.5], [0.62, 0.56]], 48), M.brassKnurl(), { pos: [0, TUBE_TOP - 0.45, 0], name: 'support-collar' }));
-  const rod = mesh(cylGeometry(0.4, 1, 32), M.chrome(), { pos: [0, ROD_Y0, 0], name: 'support-rod' });   // 单位长度，按伸出量缩放
+  const rod = mesh(cylGeometry(0.4, 1, 32), M.steel(), { pos: [0, ROD_Y0, 0], name: 'support-rod' });   // 单位长度，按伸出量缩放
   support.add(rod);
 
   const head = new THREE.Group();
