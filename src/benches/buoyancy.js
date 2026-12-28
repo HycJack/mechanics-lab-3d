@@ -113,6 +113,8 @@ export default {
     for (const [vessel, base] of [[can, BAND.can], [bucket, BAND.bucket], [cylinder, BAND.cylinder]]) {
       vessel.traverse((o) => { if (o.isMesh) o.renderOrder += base; });
     }
+    // 溢水杯的刻度印在正面正中，正好挡在杯里的物块前面：把这片贴图往左转 30°（只转贴图，杯体与杯嘴不动）
+    can.getObjectByName('scale').rotation.y = -0.52;
     group.add(retort, can, bucket, cylinder);
 
     // ── 两支测力计：拉环套在横杆末端的细段上，挂钩朝下 ──
@@ -135,6 +137,8 @@ export default {
       al: buildBody(sim.OBJECTS.al, M.aluminum(), '铝', '#4b4e53'),
       fe: buildBody(sim.OBJECTS.fe, own(new THREE.MeshStandardMaterial({ color: 0x6c7076, metalness: 1, roughness: 0.52 })), '铁', '#16171a'),
     };
+    bodies.al.name = 'object-al';
+    bodies.fe.name = 'object-fe';
     const thread = mesh(cylGeometry(0.035, THREAD, 8), own(new THREE.MeshStandardMaterial({ color: 0xe6dfcc, roughness: 0.9 })), { name: 'thread' });
     const eye = new THREE.Group();
     eye.add(mesh(cylGeometry(0.08, 0.24, 12), M.steel(), { name: 'eye-stem' }));
