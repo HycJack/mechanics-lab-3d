@@ -133,6 +133,7 @@ export default {
     const scaleB = buildSpringScale();
     for (const [s, arm, ext] of [[scaleA, armA, 1.7], [scaleB, armB, 0.4]]) {
       s.rotation.z = Math.PI;                                  // 挂钩朝下，筒身朝上
+      s.userData.ring.rotation.y = Math.PI / 2;                // 拉环套在横杆上：环面垂直于横杆（横杆沿 x）
       s.userData.setExtension(ext);
       s.position.set(arm.x, arm.y - SCALE_LEN - ext, arm.z);   // 拉环圆心在挂点上
     }

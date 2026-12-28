@@ -17,17 +17,24 @@ export const CAN = {
   height: 12,                      // 杯高
   floor: 0.3,                      // 杯底厚
   area: Math.PI * 25,              // 杯内底面积（cm²）：每 100 mL，液面升降 1.27 cm
-  spoutY: 8,                       // 杯嘴出水点高度 = 满杯液面高度
+  spoutY: 8,                       // 溢水口高度 = 满杯液面高度：管膛在内壁处的最低点
   spoutX: 10,                      // 杯嘴出水点到杯轴的距离
   spoutTilt: (20 * Math.PI) / 180, // 杯嘴轴线与水平面的夹角
   spoutR: { in: 0.5, out: 0.65 },  // 杯嘴内、外半径
 };
 
+/** 出水点高度（cm）：管膛在内壁处的最低点在满杯液面 spoutY 上，口沿最低点比它低 len·sinT（管子向下斜） */
+export const SPOUT_OUT_Y = (() => {
+  const T = CAN.spoutTilt, rIn = CAN.spoutR.in;
+  const len = (CAN.spoutX + rIn * Math.sin(T) - CAN.innerR) / Math.cos(T);
+  return CAN.spoutY - len * Math.sin(T);
+})();
+
 // ───────────────────────────── 液体 ─────────────────────────────
 
 const LIQUIDS = {
   water: { color: 0x8fd0ee, opacity: 0.42, roughness: 0.04 },    // 水：浅蓝
-  brine: { color: 0xdde7ea, opacity: 0.64, roughness: 0.3 },    // 盐水：加一点浑浊
+  brine: { color: 0xdde7ea, opacity: 0.5, roughness: 0.3 },     // 盐水：加一点浑浊（0.64 时像牛奶）
   alcohol: { color: 0xb9c8ff, opacity: 0.26, roughness: 0.04 },  // 酒精：无色偏蓝
 };
 export const LIQUID_KEYS = Object.keys(LIQUIDS);
@@ -39,7 +46,7 @@ const liquidCache = new Map();
  * 装在透明玻璃里既排不出"先液体后玻璃"的层次，在深色背景前液面也几乎看不见，所以这里改成普通透明材质（不写深度）。
  */
 export function liquidMaterial(key = 'water') {
-  const k = LIQUIDS[key] ? key : 'water';
+  const k = LIQUID_KEYS.includes(key) ? key : 'water';
   if (!liquidCache.has(k)) {
     const m = M.water().clone();
     m.transmission = 0;
@@ -182,14 +189,15 @@ export function buildOverflowCan() {
     [R, F + 0.1], [R - 0.1, F], [0.0001, F],
   ], 72), 'body');
 
-  // 杯嘴：空心玻璃管，从内壁斜向下伸出；口沿内壁的最低处就是出水点 (spoutX, spoutY)
+  // 杯嘴：空心玻璃管，从内壁斜向下伸出。管膛在内壁处的最低点就是溢水口（满杯液面 8 cm），
+  // 口沿内壁的最低处是出水点 (spoutX, SPOUT_OUT_Y)，比溢水口低一截，水才顺着管子流出来
   const T = CAN.spoutTilt;
   const { in: rIn, out: rOut } = CAN.spoutR;
-  const endX = CAN.spoutX + rIn * Math.sin(T);       // 杯嘴口中心
-  const endY = CAN.spoutY + rIn * Math.cos(T);
+  const endX = CAN.spoutX + rIn * Math.sin(T);       // 口沿中心 x（让口沿最低点落在 spoutX）
   const len = (endX - R) / Math.cos(T);              // 杯嘴长度（从内壁算起）
+  const startY = CAN.spoutY + rIn * Math.cos(T);     // 内端圆心：管膛最低点正好在满杯液面上
   const spout = latheGeometry([[rIn, 0], [rOut, 0], [rOut, len], [rIn, len], [rIn, 0]], 24).rotateZ(-(Math.PI / 2 + T));
-  spout.translate(R, endY + len * Math.sin(T), 0);
+  spout.translate(R, startY, 0);
   addGlass(g, spout, 'spout');
 
   // 液体：满杯时液面正好在出水点
@@ -208,10 +216,10 @@ export function buildOverflowCan() {
 
   g.userData.setLiquid = (key) => {
     liquid.material = liquidMaterial(key);
-    g.userData.liquid = LIQUIDS[key] ? key : 'water';
+    g.userData.liquid = LIQUID_KEYS.includes(key) ? key : 'water';
   };
   g.userData.setLiquid('water');
   Object.defineProperty(g.userData, 'surfaceY', { enumerable: true, get: () => level, set: setLevel });
-  Object.defineProperty(g.userData, 'spout', { enumerable: true, get: () => new THREE.Vector3(g.position.x + CAN.spoutX, g.position.y + CAN.spoutY, g.position.z) });
+  Object.defineProperty(g.userData, 'spout', { enumerable: true, get: () => new THREE.Vector3(g.position.x + CAN.spoutX, g.position.y + SPOUT_OUT_Y, g.position.z) });   // 出水点（口沿最低处）的世界坐标
   return g;
 }
