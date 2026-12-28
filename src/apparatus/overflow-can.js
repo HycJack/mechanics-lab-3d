@@ -60,12 +60,23 @@ export function liquidMaterial(key = 'water') {
 export const GLASS_ORDER = { back: 0, liquid: 1, front: 2, scale: 3 };
 
 let glass = null;
-/** 玻璃材质一对：back 画背对镜头的面，front 画正对镜头的面。两者都不写深度，液体夹在中间才画得出来。 */
+/**
+ * 玻璃材质一对：back 画背对镜头的面，front 画正对镜头的面。两者都不写深度，液体夹在中间才画得出来。
+ * 混合方式：漫反射按不透明度打折，反射（高光与环境倒影）原样叠加 —— 普通透明混合会把反射也乘上不透明度，
+ * 玻璃要么发白像磨砂，要么反射弱得看不见；这样改，玻璃本体几乎不遮背景，轮廓靠反射和边缘的菲涅尔亮线显出来。
+ */
 export function glassMaterials() {
   if (!glass) {
-    const make = (side) => new THREE.MeshPhysicalMaterial({
-      color: 0xdff0f8, metalness: 0, roughness: 0.05, ior: 1.5, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 1.5, side,
-    });
+    const make = (side) => {
+      const m = new THREE.MeshPhysicalMaterial({
+        color: 0xbfe0f0, metalness: 0, roughness: 0.05, ior: 1.5, transparent: true, opacity: 0.07, depthWrite: false, envMapIntensity: 1.4, side,
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      });
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor = vec4( ( outgoingLight - totalSpecular ) * diffuseColor.a + totalSpecular, diffuseColor.a );');
+      };
+      return m;
+    };
     glass = { back: make(THREE.BackSide), front: make(THREE.FrontSide) };
   }
   return glass;
@@ -87,9 +98,9 @@ export function addGlass(parent, geo, name) {
 /**
  * 玻璃器皿上的刻度贴图（透明底，白色釉料加深色描边，深浅背景上都读得清）。
  * 画布下沿对应筒身高度 y0、画布高 height（cm）；零刻度在 zeroY，体积 v（mL）对应的高度是 v / area。
- * 每 step 一条刻度线，每 label 个单位标一个数字。
+ * 每 step 一条刻度线，每 label 个单位标一个数字；size 是数字的字高（cm），刻度线长度随它一起放大。
  */
-export function scaleTexture({ radius, half, y0, height, zeroY, area, max, step, label, unit = 'mL', ppm = 60 }) {
+export function scaleTexture({ radius, half, y0, height, zeroY, area, max, step, label, size = 0.52, unit = 'mL', ppm = 60 }) {
   const W = Math.round(2 * half * radius * ppm);
   const H = Math.round(height * ppm);
   const [c, g] = makeCanvas(W, H);
@@ -111,15 +122,15 @@ export function scaleTexture({ radius, half, y0, height, zeroY, area, max, step,
     const v = i * step;
     const major = (i * step) % label === 0;
     const y = Math.round(yOf(v));
-    const len = Math.round((major ? 0.5 : 0.28) * ppm);
+    const len = Math.round((major ? 0.96 : 0.54) * size * ppm);
     const th = major ? 3 : 2;
     g.fillStyle = shade;
     g.fillRect(x0 - 1, y - th / 2 - 1, len + 2, th + 2);
     g.fillStyle = ink;
     g.fillRect(x0, y - th / 2, len, th);
-    if (major) text(String(v), Math.round(W * 0.62), y, Math.round(0.52 * ppm));
+    if (major) text(String(v), Math.round(W * 0.64), y, Math.round(size * ppm));
   }
-  text(unit, Math.round(W * 0.62), Math.round(yOf(max) - 0.62 * ppm), Math.round(0.46 * ppm));
+  text(unit, Math.round(W * 0.64), Math.round(yOf(max) - 1.2 * size * ppm), Math.round(0.88 * size * ppm));
   return toTexture(c, { aniso: 16 });
 }
 
@@ -192,8 +203,8 @@ export function buildOverflowCan() {
   setLevel(level);
 
   // 刻度：0–600 mL，每 50 mL 一条线、每 100 mL 一个数字；600 mL 就在杯嘴出水点下方
-  const scale = { radius: RO + 0.004, half: 0.36, y0: F - 0.15, height: 8.75 };
-  addScale(g, scaleTexture({ ...scale, radius: RO, zeroY: F, area: CAN.area, max: 600, step: 50, label: 100, ppm: 44 }), scale);
+  const scale = { radius: RO + 0.004, half: 0.42, y0: F - 0.15, height: 9.4 };
+  addScale(g, scaleTexture({ ...scale, radius: RO, zeroY: F, area: CAN.area, max: 600, step: 50, label: 100, size: 0.8, ppm: 44 }), scale);
 
   g.userData.setLiquid = (key) => {
     liquid.material = liquidMaterial(key);

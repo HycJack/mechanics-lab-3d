@@ -31,7 +31,7 @@ const INCLINE_Z = 31;                                     // 斜面放在最前�
 const INCLINE_BLOCK_X = 30;                               // 木块中心离铰链的距离（沿板，cm）
 const BUOY_X = 31;                                        // 铁架台位置：底座占 x ∈ [18, 44]、z ∈ [−38, −22]
 const BUOY_Z = -30;
-const CYLINDER_POS = [53.5, 0, -24.5];                    // 量筒位置
+const CYLINDER_POS = [50, 0, -28];                        // 量筒位置：底座右侧的桌面上
 const SPOUT_OFFSET = 1.5;                                 // 小桶中心在杯嘴出水点之外 1.5 cm：水流从提梁旁边落进桶里
 const SCALE_LEN = 12;                                     // 弹簧测力计挂钩到拉环圆心的距离（未伸长时）
 
@@ -126,7 +126,7 @@ export default {
     const can = buildOverflowCan();
     can.position.set(armA.x, RETORT.baseTop, armA.z);          // 杯轴在横杆 A 的挂点正下方，杯底坐在底座顶面上
     const bucket = buildBucket();
-    bucket.position.set(can.userData.spout.x + SPOUT_OFFSET, 0, can.userData.spout.z);
+    bucket.position.set(can.userData.spout.x + SPOUT_OFFSET, RETORT.baseTop, can.userData.spout.z);   // 小桶也坐在底座上
     const cylinder = buildCylinder();
     cylinder.position.set(...CYLINDER_POS);
     const scaleA = buildSpringScale();

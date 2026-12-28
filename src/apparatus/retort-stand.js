@@ -15,10 +15,10 @@ import { M } from '../core/materials.js';
 export const RETORT = {
   base: { w: 26, d: 16, h: 2.0, foot: 0.3 },     // 底座：长 × 宽 × 厚，橡胶脚垫高
   baseTop: 2.3,                                  // 底座顶面高度
-  pillar: { x: -9.5, z: 0, r: 0.7, length: 60 }, // 立柱：轴线位置、半径、长度
+  pillar: { x: -10.8, z: 0, r: 0.7, length: 60 }, // 立柱：轴线位置、半径、长度
   bar: { r: 0.45, tipR: 0.3, z: 1.15 },          // 横杆：半径、末端挂点段半径、轴线在立柱轴线前方的距离
   ring: { R: 0.5, r: 0.08 },                     // 弹簧测力计拉环的环心半径与钢丝半径（见 spring-scale.js）
-  armX: [5.5, 20],                               // 两根横杆的挂点到立柱轴线的距离（cm）
+  armX: [7.2, 21.7],                             // 两根横杆的挂点到立柱轴线的距离（cm）：溢水杯（外半径 5.2）坐在底座上、杯轴在挂点正下方；小桶放在杯嘴下方时，测力计 B 挂在它斜上方
   armY: [35, 39.5],                              // 两根横杆挂点的默认高度（cm）：35 = 物块（铝圆柱）刚碰到坐在底座上的溢水杯液面
 };
 
@@ -96,11 +96,11 @@ export function buildRetortStand({ arms = 2 } = {}) {
   }
 
   // 立柱：法兰 + 钢柱（顶端倒角）
-  g.add(mesh(latheGeometry([[2.4, 0], [2.4, 0.24], [2.32, 0.32], [1.7, 0.32], [1.05, 0.8], [PILLAR.r + 0.02, 0.9]], 48), M.castIron(), { pos: [PILLAR.x, BASE_TOP, PILLAR.z], name: 'flange' }));
+  g.add(mesh(latheGeometry([[1.9, 0], [1.9, 0.24], [1.82, 0.32], [1.4, 0.32], [0.95, 0.8], [PILLAR.r + 0.02, 0.9]], 48), M.castIron(), { pos: [PILLAR.x, BASE_TOP, PILLAR.z], name: 'flange' }));
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
-    const s = screw({ r: 0.2, h: 0.08 });
-    s.position.set(PILLAR.x + Math.cos(a) * 2.0, BASE_TOP + 0.31, PILLAR.z + Math.sin(a) * 2.0);
+    const s = screw({ r: 0.16, h: 0.07 });
+    s.position.set(PILLAR.x + Math.cos(a) * 1.6, BASE_TOP + 0.31, PILLAR.z + Math.sin(a) * 1.6);
     g.add(s);
   }
   g.add(mesh(latheGeometry([[PILLAR.r, 0], [PILLAR.r, PILLAR.length - 0.1], [PILLAR.r - 0.1, PILLAR.length], [0.0001, PILLAR.length]], 48), M.steelBrushed(), { pos: [PILLAR.x, BASE_TOP, PILLAR.z], name: 'pillar' }));
