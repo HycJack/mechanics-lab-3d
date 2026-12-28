@@ -55,6 +55,7 @@ const app = {
         hotspot: (spec) => { hotspots.push(spec); return spec; },
         readouts: () => runtime.readouts(),
         running: () => runtime.running,          // 试验台在暂停时也要让模型跟手（预览页没有这一项，可选）
+        noise: () => runtime.noise,              // 读数误差开关：模型上的指针要和面板读数一致（可选）
       });
       app.view = view;
       stage.scene.add(view.group);

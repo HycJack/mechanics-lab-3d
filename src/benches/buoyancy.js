@@ -125,6 +125,7 @@ export default {
     for (const s of [scaleA, scaleB]) {
       s.rotation.z = Math.PI;                       // 筒身朝上、挂钩朝下
       s.userData.ring.rotation.y = Math.PI / 2;     // 环面垂直于横杆（横杆沿 x），拉环才套得上
+      s.userData.setHanging(true);                  // 刻度板上的数字换成正着印的那张
     }
     group.add(scaleA, scaleB);
 
@@ -195,19 +196,9 @@ export default {
     let annotations = true;
     const cells = () => Object.fromEntries(ctx.readouts().map((x) => [x.key, x]));
     /**
-     * 面板的读数误差开关。契约的 ctx 里没有它（只有 state / scene / hotspot / readouts / running），
-     * 而测力计的指针要和面板读数一致，所以从面板读数反推：runtime.readouts() 就是 sim.readouts(state, noise)，
-     * 逐格与两种开关下的结果比较，全等的那一种就是当前开关。两种都全等（这个状态下读数与开关无关）时返回 null。
+     * 面板的读数误差开关：测力计的指针要和面板读数一致。ctx.noise() 由框架给出（预览页没有这一项时按默认的"打开"）。
      */
-    const noiseFlag = (s) => {
-      const live = ctx.readouts();
-      const same = (flag) => {
-        const list = sim.readouts(s, flag);
-        return list.length === live.length && list.every((c, i) => c.value === live[i].value && c.text === live[i].text);
-      };
-      const on = same(true), off = same(false);
-      return on === off ? null : on;
-    };
+    const noiseFlag = () => (ctx.noise ? ctx.noise() : true);
     const at = { top: 0, hookA: 0, hookB: 0 };       // 同步时记下的位置，浮标用
     let lastBucketVol = state.ops.bucketVol;
     let streamLeft = 0;
@@ -233,9 +224,8 @@ export default {
       retort.userData.setArmHeight(0, hookA + SCALE_LEN + extA);
       scaleA.position.set(armA.x, hookA, armA.z);
       scaleA.userData.setExtension(extA);            // 1 N/cm
-      // 测力计 B 与小桶：没挂时指针在 0；挂着时按当前开关取读数（开关反推不出来时用已称得的 G排，再不行按默认的"打开"）
-      const flag = noiseFlag(s);
-      const extB = !o.hung ? 0 : flag !== null ? sim.scaleB(s, flag) : r.Gd.text ? sim.scaleB(s, true) : r.Gd.value;
+      // 测力计 B 与小桶：没挂时指针在 0；挂着时按面板当前的读数误差开关取读数
+      const extB = !o.hung ? 0 : sim.scaleB(s, noiseFlag());
       scaleB.position.set(armB.x, armB.y - SCALE_LEN - extB, armB.z);
       scaleB.userData.setExtension(extB);
       if (o.hung) bucket.position.set(armB.x, scaleB.position.y - BUCKET.handleTopY, armB.z);   // 提梁顶上的挂环挂在测力计 B 的挂钩上

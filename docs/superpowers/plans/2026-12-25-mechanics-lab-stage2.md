@@ -367,8 +367,8 @@
 - `controls`：`g`（select）、`液体`（choice：water / brine / alcohol）、`物块`（choice：al / fe）。
 - `build(ctx)`：铁架台；溢水杯放在横杆 A 下方；测力计 A 挂在横杆 A 上（`rotation.z = π`，挂钩朝下），物块用 6 cm 细线挂在挂钩下；测力计 B 挂在横杆 B 上；小桶在杯嘴下方或挂在测力计 B 下；量筒在右侧。
 - 热点（规格 6.2）：物块或测力计 A 拖动（`plane: 'xy'`，竖直，写 `ops.depth`）；小桶单击（`sim.toggleHung`；挂着时 `sim.pour`）；小桶右键 / Shift+单击（`sim.emptyBucket`；桶是空的且已经倒入量筒时不触发，免得作废记到一半的一行）；量筒单击（`sim.emptyCylinder`）。
-- `sync`：测力计 A 与物块的高度（由 `ops.depth` 决定：横杆 A 用 `retort.userData.setArmHeight(0, 默认高度 − depth)` 跟着下放，测力计和物块一起降，6 cm 细线长度不变）、物块形状、液体材质与液面、小桶位置与液面、量筒液面、测力计指针（`setExtension`）。
-- `recordGate(state)`：`sim.recordGate(state)`；`restore(state)`：`sim.reset(state)`（存档恢复后物块在空气中、小桶和量筒是空的；液体与物块的选择保留）。
+- `sync`：测力计 A 与物块的高度（由 `ops.depth` 决定：物块底部在 `液面 − depth`，细线 6 cm 不变，测力计 A 的挂钩在物块顶面上方 6 cm；横杆 A 的挂点高度 = 物块底 + 物块高 + 6 + 12 + F′，用 `retort.userData.setArmHeight(0, 那个高度)`，F′ 是面板读数——弹簧被浮力托起会缩短，横杆要按读数下放，拉环才正好挂在挂点上）、物块形状、液体材质与液面、小桶位置与液面、量筒液面、测力计指针（`setExtension`；挂着的两支测力计要 `setHanging(true)`，刻度板上的数字才是正的）。
+- `recordGate(state)`：`sim.recordGate(state)`；`restore(state)`：先记下 `liquid` / `object`，`sim.reset(state)`（物块在空气中、小桶和量筒是空的），再把两个选择写回——内核的 `reset` 会把液体和物块也恢复成默认值，存档里的选择要保留。
 - 浮标：G、F′、G排、V。
 
 **Steps:**

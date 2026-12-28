@@ -6,8 +6,8 @@ import { M } from '../core/materials.js';
 import { makeCanvas, toTexture, drawText, FONT_NUM } from '../core/textures.js';
 import { HOOK } from './hook-weight.js';
 
-/** 刻度板贴图：0–range N，0 刻度在上 */
-function plateTexture({ range = 5, w = 0.9, h = 5.6, perN = 1, ppm = 90, bg = '#f3f0e6', fg = '#16181b' } = {}) {
+/** 刻度板贴图：0–range N，0 刻度在上。hanging：整支秤挂钩朝下挂着使用时板是上下颠倒的，数字要预先倒着印才正 */
+function plateTexture({ range = 5, w = 0.9, h = 5.6, perN = 1, ppm = 90, bg = '#f3f0e6', fg = '#16181b', hanging = false } = {}) {
   const W = Math.round(w * ppm);
   const H = Math.round(h * ppm);
   const [c, g] = makeCanvas(W, H);
@@ -19,10 +19,21 @@ function plateTexture({ range = 5, w = 0.9, h = 5.6, perN = 1, ppm = 90, bg = '#
     const y = Math.round(y0 + (i / 10) * perN * ppm);
     const major = i % 10 === 0;
     const mid = i % 5 === 0;
-    g.fillRect(0, y - (major ? 2 : 1), Math.round((major ? 0.42 : mid ? 0.32 : 0.2) * ppm), major ? 4 : 2);
-    if (major) drawText(g, String(i / 10), W - Math.round(0.2 * ppm), y, { size: Math.round(0.36 * ppm), weight: 700, color: fg, font: FONT_NUM, align: 'right' });
+    const len = Math.round((major ? 0.42 : mid ? 0.32 : 0.2) * ppm);
+    g.fillRect(hanging ? W - len : 0, y - (major ? 2 : 1), len, major ? 4 : 2);
+    if (major) {
+      g.save();
+      g.translate(hanging ? Math.round(0.2 * ppm) : W - Math.round(0.2 * ppm), y);
+      if (hanging) g.rotate(Math.PI);
+      drawText(g, String(i / 10), 0, 0, { size: Math.round(0.36 * ppm), weight: 700, color: fg, font: FONT_NUM, align: hanging ? 'left' : 'right' });
+      g.restore();
+    }
   }
-  drawText(g, 'N', W / 2, H - Math.round(0.2 * ppm), { size: Math.round(0.34 * ppm), weight: 700, color: fg, font: FONT_NUM });
+  g.save();
+  g.translate(W / 2, H - Math.round(0.2 * ppm));
+  if (hanging) g.rotate(Math.PI);
+  drawText(g, 'N', 0, 0, { size: Math.round(0.34 * ppm), weight: 700, color: fg, font: FONT_NUM });
+  g.restore();
   return toTexture(c, { aniso: 16 });
 }
 
@@ -57,6 +68,8 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
   // 刻度板（筒内，正面朝 +Z）
   const plateMat = new THREE.MeshStandardMaterial({ map: plateTexture({ range, perN }), roughness: 0.7 });
   plateMat.userData.own = true;
+  let plateTex = plateMat.map;
+  let hanging = false;
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 5.6), plateMat);
   plate.position.set(0, tubeTop - 2.8, -0.15);
   plate.name = 'plate';
@@ -84,6 +97,15 @@ export function buildSpringScale({ range = 5, length = 12, perN = 1 } = {}) {
   g.add(moving);
 
   g.userData.ring = ring;
+  /** 挂钩朝下挂着使用（整支秤绕 Z 转 π）时打开：刻度位置不变（0 仍在挂钩一端），数字换成正着印的那张 */
+  g.userData.setHanging = (on) => {
+    if (!!on === hanging) return;
+    const old = plateTex;
+    plateTex = plateTexture({ range, perN, hanging: !!on });
+    plateMat.map = plateTex;
+    old.dispose();
+    hanging = !!on;
+  };
   g.userData.setExtension = (cm) => {
     const ext = Math.min(range, Math.max(0, cm));
     moving.position.y = zeroY - ext * perN;

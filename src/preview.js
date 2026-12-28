@@ -41,6 +41,7 @@ const view = bench.build({
   scene: stage.scene,
   hotspot: (spec) => { hotspots.push(spec); return spec; },
   readouts: () => runtime.readouts(),
+  noise: () => runtime.noise,
 });
 stage.scene.add(view.group);
 
