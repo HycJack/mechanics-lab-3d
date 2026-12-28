@@ -22,8 +22,7 @@ const TIE_BAND = 0.03;             // 离"两格正中间"多近算压线（格�
 const AIR_EPS = 0.0005;            // depth 小于它，状态就算"物块在空气中"（cm，规格 6.3 的状态表）
 const POUR_MIN = 1;                // 桶里至少 1 mL 才倒得进量筒（规格 6.3）
 const MATCH_EPS = 0.5;             // 小桶里的液体、已溢出体积与当前排开体积相差不超过这么多才算对应（mL，规格 6.3）
-const CYL_MAX = 100;               // 量筒量程（mL，规格 6.1）
-const CYL_EPS = 0.5;               // 倒入时"装得下"的容差（mL）：量筒里已有的 + 桶里的不超过 100.5 mL
+const CYL_MAX = 100;               // 量筒量程（mL，规格 6.1）：量筒里已有的 + 桶里的超过它就倒不进去
 const TOL = 0.2;                   // 结论容差：|F浮 − G排| ≤ 0.2 N（规格 6.6）
 const V_SPAN = 5;                  // 结论要求两组 V 至少相差 5 mL（规格 6.6）
 const MIN_ROWS = 3;                // 结论至少要 3 行可记录的数据（规格 6.6）
@@ -195,12 +194,17 @@ export function toggleHung(s) {
   return s;
 }
 
-/** 把桶里的液体倒入量筒并放回杯嘴下方：需要已经称过重、桶里至少 1 mL、量筒装得下（量筒里已有的 + 桶里的 ≤ 100.5 mL）。成功返回 true，失败什么都不改 */
+/**
+ * 把桶里的液体倒入量筒并放回杯嘴下方：需要已经称过重、桶里至少 1 mL、量筒装得下（量筒里已有的 + 桶里的 ≤ 100 mL）。
+ * 量筒里是累加的，poured.v 是倒入后量筒的读数——量筒没倒空就接着倒，读数是几轮的总量，这一行的 V 会偏大。
+ * 成功返回 true，失败什么都不改。
+ */
 export function pour(s) {
   const o = s.ops, d = s.dyn;
-  if (!hasWeighed(d.weighed) || !(o.bucketVol >= POUR_MIN) || o.cylVol + o.bucketVol > CYL_MAX + CYL_EPS) return false;
-  d.poured = { v: o.bucketVol };
-  o.cylVol = o.bucketVol; o.bucketVol = 0; o.hung = false;
+  if (!hasWeighed(d.weighed) || !(o.bucketVol >= POUR_MIN) || o.cylVol + o.bucketVol > CYL_MAX) return false;
+  o.cylVol += o.bucketVol;
+  d.poured = { v: o.cylVol };
+  o.bucketVol = 0; o.hung = false;
   d.still = 0;
   return true;
 }

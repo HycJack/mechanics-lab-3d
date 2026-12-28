@@ -50,8 +50,9 @@ const val = (s, key, noise = false) => buoyancy.readouts(s, noise).find((r) => r
 const txt = (s, key, noise = false) => buoyancy.readouts(s, noise).find((r) => r.key === key).text;
 /** 物块提到液面上（小桶在杯嘴下方，溢水杯补满），再浸到 depth：小桶接住溢出的液体 */
 const spill = (s, depth, noise = false) => { s.ops.depth = 0; run(s, STILL + 0.05, noise); s.ops.depth = depth; run(s, STILL + 0.05, noise); return s; };
-/** 学生做一遍：测物重 → 浸到 depth → 小桶挂上称重 → 倒入量筒 → 等读数稳定 */
+/** 学生做一遍：倒掉量筒 → 测物重 → 浸到 depth → 小桶挂上称重 → 倒入量筒 → 等读数稳定（规格 6.3：每记完一组先把量筒倒掉） */
 const measure = (s, depth, noise = false) => {
+  buoyancy.emptyCylinder(s);
   spill(s, depth, noise);
   buoyancy.toggleHung(s); run(s, STILL + 0.05, noise);
   assert.equal(buoyancy.pour(s), true, `深度 ${depth}：没能倒入量筒`);
@@ -405,7 +406,7 @@ test('量筒装不下：cylVol + bucketVol 超过 100 mL 时不能倒入，状�
   run(s, STILL + 0.1);
   assert.equal(buoyancy.status(s), STATUS.ok);
   assert.deepEqual(buoyancy.capture(s), expectRow('al', 'water', 10, 5, false));
-  // 边界：合计 99.9 mL 可以倒，100.6 mL 不行；状态在合计超过 100 mL 时就写"量筒装不下了"
+  // 阈值：状态与 pour 用同一个条件（量筒里已有的 + 桶里的超过 100 mL）
   const B = vol('al', 5);
   const probe = (cyl) => {
     const t = make({}, { g: 10 });
@@ -414,17 +415,66 @@ test('量筒装不下：cylVol + bucketVol 超过 100 mL 时不能倒入，状�
     t.ops.cylVol = cyl;
     return t;
   };
-  const fits = probe(99.9 - B), over = probe(100.6 - B);
-  assert.equal(buoyancy.status(fits), STATUS.noPour);
-  assert.equal(buoyancy.pour(fits), true);
-  assert.equal(buoyancy.status(over), STATUS.full);
-  assert.equal(buoyancy.pour(over), false);
+  for (const cyl of [0, 30, 37, 37.1, 37.2, 40, 60]) {
+    const t = probe(cyl), sum = cyl + B;
+    assert.equal(buoyancy.status(t), sum > 100 ? STATUS.full : STATUS.noPour, `量筒 ${cyl} mL（合计 ${sum}）`);
+    assert.equal(buoyancy.pour(t), !(sum > 100), `量筒 ${cyl} mL（合计 ${sum}）`);
+  }
+  // 连做三轮都不倒量筒：第三轮装不下（62.8 + 31.4 + 15.7 = 109.9 mL）
+  const three = make({}, { g: 10 });
+  measure(three, 5);
+  spill(three, 2.5); buoyancy.toggleHung(three); run(three, STILL + 0.1);
+  assert.equal(buoyancy.pour(three), true);                    // 62.8 + 31.4 = 94.2 mL
+  near(three.ops.cylVol, vol('al', 5) + vol('al', 2.5), 1e-9, '第二轮后量筒: ');
+  spill(three, 1.25); buoyancy.toggleHung(three); run(three, STILL + 0.1);
+  assert.equal(buoyancy.status(three), STATUS.full);
+  assert.equal(buoyancy.pour(three), false);
+  near(three.ops.cylVol, vol('al', 5) + vol('al', 2.5), 1e-9, '第三轮倒不进去: ');
+  buoyancy.emptyCylinder(three);
+  assert.equal(buoyancy.status(three), STATUS.noPour);
+  assert.equal(buoyancy.pour(three), true);
   // 顺序：还没称重时先报"小桶还没挂到测力计 B 称重"，称过了才轮到"量筒装不下了"
   const loose = make({}, { g: 10 });
   spill(loose, 5);
   loose.ops.cylVol = 62.83185307179586;
   assert.equal(buoyancy.status(loose), STATUS.noWeigh);
   assert.equal(buoyancy.pour(loose), false);
+});
+
+test('倒入量筒是累加的：量筒没倒空就接着倒，量筒读数是两轮的总量，poured.v 就是这个读数', () => {
+  const s = make({}, { g: 10 });
+  measure(s, 2.5);                                             // 第一轮：量筒 31.4 mL
+  near(s.ops.cylVol, vol('al', 2.5), 1e-9, '第一轮量筒: ');
+  assert.deepEqual(s.dyn.poured, { v: vol('al', 2.5) });
+  spill(s, 1.25);                                              // 提出液面再下放：桶里 15.7 mL
+  buoyancy.toggleHung(s); run(s, STILL + 0.1);
+  assertWeighed(s.dyn.weighed, 0.2, vol('al', 1.25), '第二轮: ');
+  assert.equal(buoyancy.status(s), STATUS.noPour);             // 31.4 + 15.7 = 47.1 mL：装得下
+  assert.equal(buoyancy.pour(s), true);
+  near(s.ops.cylVol, vol('al', 2.5) + vol('al', 1.25), 1e-9, '两轮后量筒: ');
+  assert.deepEqual(s.dyn.poured, { v: s.ops.cylVol });         // 这一行的 V 是量筒的读数
+  assert.equal(s.ops.bucketVol, 0);
+  assert.equal(s.ops.hung, false);
+  run(s, STILL + 0.1);
+  assert.equal(buoyancy.status(s), STATUS.ok);
+  const row = buoyancy.capture(s);
+  assert.equal(row.V, 48);                                     // 47.1 mL 按 2 mL 读：这一行的 V 偏大（规格 6.3 的提醒）
+  assert.equal(val(s, 'V'), 48);
+  assert.deepEqual({ ...row, V: 16 }, expectRow('al', 'water', 10, 1.25, false));   // 别的列与只倒一轮时一样
+  buoyancy.emptyCylinder(s);                                   // 倒掉量筒：这一行的体积读数作废
+  assert.equal(s.ops.cylVol, 0);
+  assert.equal(s.dyn.poured, null);
+  assert.equal(buoyancy.status(s), STATUS.noPour);
+  // 量筒里已有 30 mL、桶里 20 mL：倒入后是 50 mL，不是 20 mL
+  const t = make({ depth: 20 / (Math.PI * 4) }, { g: 10 });    // 物块排开 20 mL
+  buoyancy.toggleHung(t);                                      // 先挂上：桶里的液体不会变
+  t.ops.bucketVol = 20; t.ops.cylVol = 30;
+  run(t, STILL + 0.1);
+  assertWeighed(t.dyn.weighed, 0.2, 20, '30 + 20: ');
+  assert.equal(buoyancy.pour(t), true);
+  assert.equal(t.ops.cylVol, 50);
+  assert.deepEqual(t.dyn.poured, { v: 50 });
+  assert.equal(t.ops.bucketVol, 0);
 });
 
 test('作废：倒入量筒后再改深度 → weighed / poured 清空，不能记录（深度没变则不清）', () => {
