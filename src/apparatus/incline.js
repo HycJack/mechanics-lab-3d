@@ -2,7 +2,7 @@
 // 原点是铰链：板底端中线、底面（y = 0 是桌面）。板平放时沿 +X，绕 Z 轴转 θ = asin(h / length)，板端底面随之升到 h。
 // setHeight 只改板的角度、支架的位置与伸出长度、刻度尺的位置，不重建几何体，可以每帧调用。
 // userData：setHeight(h)（cm，夹在 10–30）、setSurface('wood' | 'cotton' | 'towel')、
-//           pointAt(x, y, out?)（板上离铰链 x cm、离板面 y cm 的点 → 本组坐标）、angle（θ，弧度）、height、top、surface、length、
+//           pointAt(x, y, out?)（板上离铰链 x cm、离板面 y cm 的点 → 世界坐标；本组只平移）、angle（θ，弧度）、height、top、surface、length、
 //           board（转动的木板，热点用）、hook（支架顶上的挂钩，热点用）、support、ruler。
 import * as THREE from 'three';
 import { mesh, cylGeometry, latheGeometry, roundedBoxGeometry, discGeometry, slabGeometry, tubeGeometry, screw } from '../core/kit.js';
@@ -16,7 +16,7 @@ export const INCLINE = {
   thick: 1.2,      // 板厚
   minH: 10,        // 斜面高度下限（cm）
   maxH: 30,        // 斜面高度上限
-  cradleX: 60,     // 支架顶在板底的位置（沿板，离铰链）
+  cradleX: 60,     // 支架顶在板底的位置（沿板，离铰链）。支架、刻度尺都按默认板长 100 cm 设计：改 length 要一起改 cradleX 与 rulerGap
   rulerMax: 35,    // 竖直刻度尺量程（cm）
   rulerGap: 2,     // 刻度尺中线在板端之外的距离（cm）：刻度边离板端 0.7
 };
@@ -166,21 +166,26 @@ export function buildIncline({ length = INCLINE.length, width = INCLINE.width, t
   g.name = 'incline';
   const half = width / 2;
 
-  // ── 木板：整组绕铰链（原点）转动；板面刻度印在靠观察者的一条边上（铺上棉布 / 毛巾后被盖住） ──
+  // ── 木板：整组绕铰链（原点）转动；板面刻度印在一条薄木尺上，薄木尺贴着靠观察者的一条边，铺了棉布 / 毛巾就垫在铺垫上（刻度不被盖住） ──
   const tilt = new THREE.Group();
   tilt.name = 'incline-board';
   const board = buildBoard({ length, width, thick, surface });
   const strip = 2.0;
+  const STRIP_T = 0.16;                   // 薄木尺的厚度
   const scaleMat = new THREE.MeshStandardMaterial({
     map: boardScaleTexture({ length, strip }), transparent: true, depthWrite: false, roughness: 0.62,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   scaleMat.userData.own = true;
+  const stripMat = M.wood(0xefe0bb).clone();   // 浅色薄木尺
+  stripMat.userData.own = true;
+  const rulerStrip = mesh(roundedBoxGeometry(length, STRIP_T, strip, 0.04), stripMat, { name: 'board-scale' });
   const boardScale = new THREE.Mesh(new THREE.PlaneGeometry(length, strip).rotateX(-Math.PI / 2), scaleMat);
-  boardScale.position.set(length / 2, thick + 0.004, half - 0.1 - strip / 2);   // 平面绕 X 转 −90° 后，画布的上沿朝 −z（板心）、下沿朝 +z（板边）
+  boardScale.position.y = STRIP_T / 2 + 0.004;   // 平面绕 X 转 −90° 后，画布的上沿朝 −z（板心）、下沿朝 +z（板边）
   boardScale.receiveShadow = true;
-  boardScale.name = 'board-scale';
-  board.add(boardScale);
+  rulerStrip.add(boardScale);
+  rulerStrip.position.set(length / 2, thick + STRIP_T / 2, half - 0.1 - strip / 2);
+  board.add(rulerStrip);
   tilt.add(board);
   g.add(tilt);
 
@@ -255,18 +260,19 @@ export function buildIncline({ length = INCLINE.length, width = INCLINE.width, t
     const c = Math.cos(th);
     const s = Math.sin(th);
     tilt.rotation.z = th;
-    // 支架：托杆顶在板底 cradleX 处与板底相切 —— 托杆圆心在切点沿板底法线往下 BAR_R
+    // 支架：托杆顶在板底 cradleX 处与板底相切 —— 板底的外法线是 (sinθ, −cosθ)，托杆圆心在切点沿它往外 BAR_R
     const px = INCLINE.cradleX * c;
     const py = INCLINE.cradleX * s;
-    support.position.x = px - BAR_R * s;
-    head.position.y = py + BAR_R * c;
+    support.position.x = px + BAR_R * s;
+    head.position.y = py - BAR_R * c;
     rod.scale.y = head.position.y - ROD_Y0;
-    // 挂钩：从托杆两端立起，弯过板边扣在板面上方；立杆长度 = 板面高（板厚 + 铺垫）减托杆半径，再除以 cosθ
-    const prongLen = (g.userData.top - BAR_R) / c;
+    // 挂钩：从托杆两端立起，弯过板边扣在板面上方；立杆长度 = 板面高（板厚 + 铺垫）加托杆半径，再除以 cosθ
+    const prongLen = (g.userData.top + BAR_R) / c;
     for (let i = 0; i < prongs.length; i++) {
       prongs[i].scale.y = prongLen;
       tips[i].position.y = prongLen;
     }
+    rulerStrip.position.y = g.userData.top + STRIP_T / 2;     // 薄木尺垫在当前板面上（铺了棉布 / 毛巾也在铺垫上面）
     ruler.position.x = length * c + INCLINE.rulerGap;
   };
 
@@ -286,14 +292,16 @@ export function buildIncline({ length = INCLINE.length, width = INCLINE.width, t
     place();
   };
 
-  /** 板上离铰链 x cm、离板面 y cm 的点 → 本组坐标（含当前倾角；板面按当前铺垫算） */
+  /** 板上离铰链 x cm、离板面 y cm 的点 → 世界坐标（含当前倾角与本组的位置；本组只平移、不旋转；板面按当前铺垫算） */
   g.userData.pointAt = (x, y = 0, out = new THREE.Vector3()) => {
     const c = Math.cos(g.userData.angle);
     const s = Math.sin(g.userData.angle);
     const up = g.userData.top + y;
-    return out.set(x * c - up * s, x * s + up * c, 0);
+    return out.set(g.position.x + x * c - up * s, g.position.y + x * s + up * c, g.position.z);
   };
 
+  g.userData.angle = 0;      // setSurface 会调 place()，先给一个合法的角度和板面高度
+  g.userData.top = thick;
   g.userData.setSurface(surface);      // 先定板面（top），再定高度
   g.userData.setHeight(height);
   return g;

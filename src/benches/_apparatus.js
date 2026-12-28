@@ -100,9 +100,9 @@ export default {
     const placeOnIncline = () => {
       const a = incline.userData.angle;
       const hook = inclineBlock.userData.hookLocal;          // 木块局部：挂钩挂点（沿木块 +x、离木块底面 hook.y）
-      inclineBlock.position.copy(incline.position).add(incline.userData.pointAt(INCLINE_BLOCK_X, 0));
+      inclineBlock.position.copy(incline.userData.pointAt(INCLINE_BLOCK_X, 0));
       inclineBlock.rotation.z = a;
-      inclineScale.position.copy(incline.position).add(incline.userData.pointAt(INCLINE_BLOCK_X + hook.x, hook.y));
+      inclineScale.position.copy(incline.userData.pointAt(INCLINE_BLOCK_X + hook.x, hook.y));
       inclineScale.rotation.z = Math.PI / 2 + a;             // 筒身沿斜面向上，刻度板仍朝 +Z
       inclineScale.userData.setExtension(Math.sin(a) + 0.3 * Math.cos(a));   // 物重 1 N、μ = 0.3：匀速上坡时的示数
     };
