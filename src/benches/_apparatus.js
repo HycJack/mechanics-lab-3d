@@ -1,4 +1,4 @@
-// 器材陈列（开发用）：把第一期的器材和第二期的木块、长木板摆出来截图检查。文件以 _ 开头，不会被打包成正式预览页。
+// 器材陈列（开发用）：把第一期的器材和第二期的木块、长木板、斜面摆出来截图检查。文件以 _ 开头，不会被打包成正式预览页。
 import * as THREE from 'three';
 import { buildStand } from '../apparatus/stand.js';
 import { buildLeverBeam, BEAM } from '../apparatus/lever-beam.js';
@@ -6,6 +6,7 @@ import { buildHookWeight, WEIGHT } from '../apparatus/hook-weight.js';
 import { buildSpringScale } from '../apparatus/spring-scale.js';
 import { buildBlock } from '../apparatus/block.js';
 import { buildBoard } from '../apparatus/board.js';
+import { buildIncline } from '../apparatus/incline.js';
 
 const sim = {
   createState: () => ({ params: {}, ops: {}, dyn: {}, t: 0 }),
@@ -17,9 +18,12 @@ const sim = {
   conclude: () => ({ ok: true, text: '' }),
 };
 
-const LEVER_Z = -26;                                      // 杠杆支架往后挪，给木板让出位置
+const LEVER_Z = -31;                                      // 杠杆支架挪到最后面
 const BOARD_X = -40;                                      // 木板左端
-const BOARD_Z = { wood: 22, cotton: 8, towel: -6 };       // 三块木板的前后位置（cm）
+const BOARD_Z = { wood: 15, cotton: 1, towel: -13 };      // 三块木板的前后位置（cm）
+const INCLINE_X = -52;                                    // 斜面铰链的世界 x：板身占 x ∈ [−52, 48]，竖直刻度尺在 x ≈ 45–50
+const INCLINE_Z = 31;                                     // 斜面放在最前面（底座占 z ∈ [22, 40]）
+const INCLINE_BLOCK_X = 30;                               // 木块中心离铰链的距离（沿板，cm）
 
 export default {
   id: '_apparatus',
@@ -28,7 +32,7 @@ export default {
   goal: '',
   apparatus: [],
   steps: [],
-  camera: { pos: [0, 46, 140], target: [0, 5, 12] },
+  camera: { pos: [0, 60, 182], target: [0, 4, 6] },
   sim,
   controls: [],
   table: { columns: [], capture: () => ({}) },
@@ -86,6 +90,24 @@ export default {
     };
     place();
 
+    // 斜面 + 木块 + 沿斜面拉的测力计（默认 10 cm 高；开发时用 setHeight 改）
+    const incline = buildIncline({ height: 10 });
+    incline.position.set(INCLINE_X, 0, INCLINE_Z);
+    group.add(incline);
+    const inclineBlock = buildBlock();
+    const inclineScale = buildSpringScale();
+    group.add(inclineBlock, inclineScale);
+    const placeOnIncline = () => {
+      const a = incline.userData.angle;
+      const hook = inclineBlock.userData.hookLocal;          // 木块局部：挂钩挂点（沿木块 +x、离木块底面 hook.y）
+      inclineBlock.position.copy(incline.position).add(incline.userData.pointAt(INCLINE_BLOCK_X, 0));
+      inclineBlock.rotation.z = a;
+      inclineScale.position.copy(incline.position).add(incline.userData.pointAt(INCLINE_BLOCK_X + hook.x, hook.y));
+      inclineScale.rotation.z = Math.PI / 2 + a;             // 筒身沿斜面向上，刻度板仍朝 +Z
+      inclineScale.userData.setExtension(Math.sin(a) + 0.3 * Math.cos(a));   // 物重 1 N、μ = 0.3：匀速上坡时的示数
+    };
+    placeOnIncline();
+
     return {
       group,
       sync() {},
@@ -96,6 +118,17 @@ export default {
         block.userData.setFace(face);
         place();
       },
+      /** 开发用：改斜面高度（cm），木块和测力计跟着板面走 */
+      setHeight(h) {
+        incline.userData.setHeight(h);
+        placeOnIncline();
+      },
+      /** 开发用：换斜面的接触面 */
+      setSurface(key) {
+        incline.userData.setSurface(key);
+        placeOnIncline();
+      },
+      incline,
     };
   },
 };
