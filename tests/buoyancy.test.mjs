@@ -27,7 +27,9 @@ const assertWeighed = (w, g, v, what = '') => {
 };
 const noBadNumber = (o) => !JSON.stringify(o, (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? '__BAD__' : v)).includes('__BAD__');
 const STATUS = {
-  air: '物块在空气中', noG: '还没有测物重（把物块提到液面上）', noWeigh: '小桶还没挂到测力计 B 称重',
+  air: '物块在空气中', noG: '还没有测物重（把物块提到液面上）',
+  mismatch: '小桶里的液体与浸入深度不对应（把物块提出液面、倒掉小桶里的液体，再重新下放）',
+  noWeigh: '小桶还没挂到测力计 B 称重',
   noPour: '还没把桶里的液体倒入量筒', unsettled: '读数未稳定', ok: '可记录',
 };
 
@@ -182,7 +184,8 @@ test('浸一半：桶里 31.4 mL；提出液面：桶里的液体不变，spille
 
 test('小桶挂在测力计 B 上时再下放物块：桶里不增加（溢出的液体留在杯里，液面高过杯嘴）', () => {
   const s = make({}, { g: 10 });
-  s.ops.depth = 2.5; run(s, STILL + 0.1);                      // 先浸一半：桶里 31.4 mL
+  run(s, STILL + 0.1);                                          // 先在空气中把物重测了
+  s.ops.depth = 2.5; run(s, STILL + 0.1);                      // 再浸一半：桶里 31.4 mL
   const v0 = s.ops.bucketVol;
   buoyancy.toggleHung(s); run(s, STILL + 0.1);                 // 挂上称重
   assert.equal(s.ops.hung, true);
@@ -190,42 +193,52 @@ test('小桶挂在测力计 B 上时再下放物块：桶里不增加（溢出�
   s.ops.depth = 5; run(s, STILL + 0.1);                        // 挂着再下放到浸没
   near(s.ops.bucketVol, v0, 1e-12, '挂着下放后小桶: ');
   near(s.dyn.spilled, 62.83185307179586, 1e-9, 'spilled: ');
-  assertWeighed(s.dyn.weighed, 0.3, v0, '挂着下放后: ');       // 桶里没变：示数不变
+  assert.equal(s.dyn.weighed, null);                           // 桶里没变，但与浸入深度不对应了：不能称
+  assert.equal(buoyancy.status(s), STATUS.mismatch);
   buoyancy.toggleHung(s); run(s, STILL + 0.1);                 // 放回杯嘴下方：杯里多出的那份不会再流出来
   assert.equal(s.ops.hung, false);
   near(s.ops.bucketVol, v0, 1e-12, '放回后小桶: ');
+  assert.equal(s.dyn.weighed, null);
+  assert.equal(buoyancy.status(s), STATUS.mismatch);
   // 空桶先挂上，再下放物块：桶里始终是 0
   const e = make({}, { g: 10 });
   buoyancy.toggleHung(e); run(e, STILL + 0.1);
-  assert.deepEqual(e.dyn.weighed, { g: 0, v: 0 });
+  assert.deepEqual(e.dyn.weighed, { g: 0, v: 0 });             // 物块在空气中、空桶：对应
   e.ops.depth = 6; run(e, STILL + 0.1);
   assert.equal(e.ops.bucketVol, 0);
   near(e.dyn.spilled, 62.83185307179586, 1e-9, '空桶挂着 spilled: ');
-  assert.deepEqual(e.dyn.weighed, { g: 0, v: 0 });
+  assert.equal(e.dyn.weighed, null);
+  assert.equal(buoyancy.status(e), STATUS.mismatch);
 });
 
-test('状态机：五条原因各有文本（按顺序取第一条）；走完测物重 → 浸入 → 称小桶 → 倒入量筒后为 可记录', () => {
+test('状态机：六条原因各有文本（按顺序取第一条）；走完测物重 → 浸入 → 称小桶 → 倒入量筒后为 可记录', () => {
   const s = make({}, { g: 10 });
   assert.equal(buoyancy.status(s), STATUS.air);                 // 1. 物块在空气中
-  s.ops.depth = 2.5; run(s, 0.1);                              // 没等读数稳定就浸下去：没测到物重
+  s.ops.depth = 2.5; run(s, 0.1);                              // 没等读数稳定就浸下去：没测到物重（小桶接住 31.4 mL）
   assert.equal(s.dyn.gAir, null);
   assert.equal(buoyancy.status(s), STATUS.noG);                // 2. 还没有测物重
-  s.ops.depth = 0; run(s, STILL + 0.1);                        // 提到液面上
+  s.ops.depth = 0; run(s, STILL + 0.1);                        // 提到液面上：溢水杯补满
   near(s.dyn.gAir, 1.7, 1e-9);
   assert.equal(buoyancy.status(s), STATUS.air);
-  s.ops.depth = 2.5; run(s, STILL + 0.1);                      // 再浸入：小桶里又多 31.4 mL（溢水杯补满后重新溢出的）
+  s.ops.depth = 2.5; run(s, STILL + 0.1);                      // 又浸下去：上一轮的液体还在桶里
   near(s.ops.bucketVol, 62.83185307179586, 1e-9);
-  assert.equal(buoyancy.status(s), STATUS.noWeigh);            // 3. 小桶还没称重
+  assert.equal(buoyancy.status(s), STATUS.mismatch);           // 3. 小桶里的液体与浸入深度不对应
+  assert.equal(buoyancy.recordGate(s), STATUS.mismatch);
+  buoyancy.emptyBucket(s);                                     // 倒掉小桶，提出液面再重新下放
+  s.ops.depth = 0; run(s, STILL + 0.1);
+  s.ops.depth = 2.5; run(s, STILL + 0.1);
+  near(s.ops.bucketVol, 31.41592653589793, 1e-9);
+  assert.equal(buoyancy.status(s), STATUS.noWeigh);            // 4. 小桶还没称重
   buoyancy.toggleHung(s); run(s, 0.2);
   assert.equal(s.dyn.weighed, null);
   assert.equal(buoyancy.status(s), STATUS.noWeigh);
   run(s, STILL);                                               // 挂上后等读数稳定
-  assertWeighed(s.dyn.weighed, 0.6, s.ops.bucketVol, '挂上 0.6 s 后: ');   // 62.8 mL 的水：0.628 N → 0.6 N
-  assert.equal(buoyancy.status(s), STATUS.noPour);             // 4. 还没倒入量筒
+  assertWeighed(s.dyn.weighed, 0.3, s.ops.bucketVol, '挂上 0.6 s 后: ');   // 31.4 mL 的水：0.314 N → 0.3 N
+  assert.equal(buoyancy.status(s), STATUS.noPour);             // 5. 还没倒入量筒
   assert.equal(buoyancy.recordGate(s), STATUS.noPour);
   assert.equal(buoyancy.pour(s), true);
-  assert.deepEqual(s.dyn.poured, { v: 62.83185307179586 });
-  assert.equal(buoyancy.status(s), STATUS.unsettled);          // 5. 读数未稳定
+  assert.deepEqual(s.dyn.poured, { v: 31.41592653589793 });
+  assert.equal(buoyancy.status(s), STATUS.unsettled);          // 6. 读数未稳定
   run(s, 0.2);
   assert.equal(buoyancy.status(s), STATUS.unsettled);
   run(s, STILL);
@@ -241,29 +254,128 @@ test('状态机：五条原因各有文本（按顺序取第一条）；走完�
   assert.equal(buoyancy.status(s), STATUS.air);
   s.ops.depth = 0.0005; once(s);
   assert.notEqual(buoyancy.status(s), STATUS.air);
-  // 没有物重时先报物重；没有称重时先报称重；没有倒入时先报倒入
-  s.ops.depth = 2.5; once(s);
-  s.dyn.still = STILL;
-  s.dyn.gAir = null;
-  assert.equal(buoyancy.status(s), STATUS.noG);
-  s.dyn.gAir = 1.7; s.dyn.weighed = null; s.dyn.poured = null;
-  assert.equal(buoyancy.status(s), STATUS.noWeigh);
-  s.dyn.weighed = { g: 0.3, v: 31.41592653589793 };
-  assert.equal(buoyancy.status(s), STATUS.noPour);
-  s.dyn.poured = { v: 31.41592653589793 };
-  assert.equal(buoyancy.status(s), STATUS.ok);
+  // 物重 → 不对应 → 称重 → 倒入 → 稳定：缺哪一样先报哪一样（桶里液体与浸入深度对应时）
+  const t = spill(make({}, { g: 10 }), 2.5);
+  t.dyn.still = STILL;
+  assert.equal(buoyancy.status(t), STATUS.noWeigh);
+  t.dyn.gAir = null; assert.equal(buoyancy.status(t), STATUS.noG);
+  t.dyn.gAir = 1.7; t.dyn.weighed = { g: 0.3, v: 31.41592653589793 }; t.dyn.poured = null;
+  assert.equal(buoyancy.status(t), STATUS.noPour);
+  t.dyn.poured = { v: 31.41592653589793 };
+  assert.equal(buoyancy.status(t), STATUS.ok);
+  t.dyn.weighed = null; t.dyn.poured = null; t.ops.bucketVol += 5;       // 桶里多出 5 mL：不对应
+  assert.equal(buoyancy.status(t), STATUS.mismatch);
+  t.ops.bucketVol -= 5; t.dyn.still = 0;
+  assert.equal(buoyancy.status(t), STATUS.noWeigh);
   // 每一条原因 recordGate 都原样返回
   for (const [set, want] of [
     [(x) => { x.ops.depth = 0; }, STATUS.air],
     [(x) => { x.ops.depth = 2.5; x.dyn.gAir = null; }, STATUS.noG],
-    [(x) => { x.dyn.gAir = 1.7; x.dyn.weighed = null; }, STATUS.noWeigh],
+    [(x) => { x.dyn.gAir = 1.7; x.ops.bucketVol += 5; }, STATUS.mismatch],
+    [(x) => { x.ops.bucketVol -= 5; }, STATUS.noWeigh],
     [(x) => { x.dyn.weighed = { g: 0.3, v: 31.4 }; x.dyn.poured = null; }, STATUS.noPour],
     [(x) => { x.dyn.poured = { v: 31.4 }; x.dyn.still = 0; }, STATUS.unsettled],
     [(x) => { x.dyn.still = STILL; }, null],
   ]) {
-    set(s);
-    assert.equal(buoyancy.recordGate(s), want);
+    set(t);
+    assert.equal(buoyancy.recordGate(t), want);
   }
+});
+
+test('对应检查：桶里的液体与浸入深度不对应的三种来历都不能称重，状态写明原因；emptyBucket 之后提出液面再下放可以称', () => {
+  // (a) 物块提出液面后又下放，上一轮的液体还在桶里
+  const a = make({}, { g: 10 });
+  spill(a, 2.5);                                               // 桶里 31.4 mL
+  a.ops.depth = 0; run(a, STILL + 0.1);                        // 提出液面：溢水杯补满
+  a.ops.depth = 1.25; run(a, STILL + 0.1);                     // 又下放：桶里 47.1 mL，而当前只排开 15.7 mL
+  near(a.ops.bucketVol, vol('al', 2.5) + vol('al', 1.25), 1e-9, '(a) 小桶: ');
+  near(a.dyn.spilled, vol('al', 1.25), 1e-9, '(a) spilled: ');
+  buoyancy.toggleHung(a); run(a, STILL + 0.1);                 // 挂上、等读数稳定：不能称
+  assert.equal(a.ops.hung, true);
+  assert.equal(a.dyn.weighed, null);
+  assert.equal(buoyancy.status(a), STATUS.mismatch);
+  assert.equal(buoyancy.recordGate(a), STATUS.mismatch);
+  assert.equal(buoyancy.pour(a), false);                       // 也就倒不进量筒
+  assert.equal(txt(a, 'Gd'), '—');
+  assert.equal(a.ops.cylVol, 0);
+  // 倒掉小桶 → 提出液面 → 重新下放：可以称
+  assert.equal(buoyancy.emptyBucket(a), a);
+  assert.equal(a.ops.bucketVol, 0); assert.equal(a.dyn.weighed, null); assert.equal(a.ops.hung, false);
+  assert.equal(buoyancy.status(a), STATUS.mismatch);           // 物块还浸着：溢水杯已经溢过，桶是空的
+  a.ops.depth = 0; run(a, STILL + 0.1);
+  a.ops.depth = 1.25; run(a, STILL + 0.1);
+  near(a.ops.bucketVol, vol('al', 1.25), 1e-9, '(a) 重做后小桶: ');
+  buoyancy.toggleHung(a); run(a, STILL + 0.1);
+  assertWeighed(a.dyn.weighed, read(buoy('al', 'water', 10, 1.25), F_STEP, false), vol('al', 1.25), '(a) 倒掉重做后: ');
+  assert.equal(buoyancy.status(a), STATUS.noPour);
+  assert.equal(buoyancy.pour(a), true);
+  run(a, STILL + 0.1);
+  assert.equal(buoyancy.status(a), STATUS.ok);
+  assert.deepEqual(buoyancy.capture(a), expectRow('al', 'water', 10, 1.25, false));
+  // (b) 小桶挂在测力计 B 上时继续下放物块：溢出的液体不进桶
+  const b = make({}, { g: 10 });
+  spill(b, 2.5);
+  buoyancy.toggleHung(b); run(b, STILL + 0.1);
+  assertWeighed(b.dyn.weighed, 0.3, vol('al', 2.5), '(b) 挂着称重: ');
+  b.ops.depth = 5; run(b, STILL + 0.1);                        // 桶里还是 31.4 mL，物块排开 62.8 mL
+  near(b.ops.bucketVol, vol('al', 2.5), 1e-12, '(b) 小桶: ');
+  near(b.dyn.spilled, vol('al', 5), 1e-9, '(b) spilled: ');
+  assert.equal(b.dyn.weighed, null);                           // 已经称过的也作废
+  assert.equal(buoyancy.status(b), STATUS.mismatch);
+  assert.equal(buoyancy.pour(b), false);
+  const e = make({}, { g: 10 });                              // 空桶挂着下放
+  buoyancy.toggleHung(e); run(e, STILL + 0.1);
+  assert.deepEqual(e.dyn.weighed, { g: 0, v: 0 });
+  e.ops.depth = 6; run(e, STILL + 0.1);
+  assert.equal(e.ops.bucketVol, 0);
+  assert.equal(e.dyn.weighed, null);
+  assert.equal(buoyancy.status(e), STATUS.mismatch);
+  // (c) 浸没后往上提：桶里比当前深度排开的多
+  const c = make({}, { g: 10 });
+  spill(c, 5);                                                 // 桶里 62.8 mL
+  c.ops.depth = 2.5; run(c, STILL + 0.1);                      // 往上提到一半
+  near(c.ops.bucketVol, vol('al', 5), 1e-9, '(c) 小桶: ');
+  buoyancy.toggleHung(c); run(c, STILL + 0.1);
+  assert.equal(c.dyn.weighed, null);
+  assert.equal(buoyancy.status(c), STATUS.mismatch);
+  assert.equal(buoyancy.pour(c), false);
+  c.ops.depth = 5; run(c, STILL + 0.1);                        // 提回浸没深度：又对应了（溢水杯没有再溢，桶里还是那一份）
+  assertWeighed(c.dyn.weighed, 0.6, vol('al', 5), '(c) 提回浸没: ');
+  assert.equal(buoyancy.status(c), STATUS.noPour);
+  // (d) 记完一行之后不对空桶做倒掉：这一行照旧可记录；真去倒掉（规格 6.3 的规则是无条件的）就作废
+  const d = measure(make({}, { g: 10 }), 2.5);
+  buoyancy.emptyBucket(d);
+  assert.equal(d.dyn.weighed, null);
+  assert.deepEqual(d.dyn.poured, { v: vol('al', 2.5) });
+  assert.equal(d.ops.cylVol, vol('al', 2.5));
+  assert.equal(buoyancy.status(d), STATUS.mismatch);
+});
+
+test('对应检查的容差：桶里液体、已溢出体积与当前排开体积相差都不超过 0.5 mL 才算对应', () => {
+  const V = vol('al', 2.5);
+  const probe = (bucket, spilled) => {                         // 先挂上（桶里的液体不会变），再把桶和溢水杯摆成指定的样子
+    const s = make({ depth: 2.5 }, { g: 10 });
+    buoyancy.toggleHung(s);
+    s.ops.bucketVol = bucket; s.dyn.spilled = spilled;
+    run(s, STILL + 0.1);
+    return s;
+  };
+  assert.ok(probe(V, V).dyn.weighed !== null);                 // 正好
+  assert.ok(probe(V + 0.49, V).dyn.weighed !== null);          // 桶里多 0.49 mL：对应
+  assert.ok(probe(V - 0.49, V).dyn.weighed !== null);          // 桶里少 0.49 mL：对应
+  assert.equal(probe(V + 0.51, V).dyn.weighed, null);          // 多 0.51 mL：不对应
+  assert.equal(probe(V - 0.51, V).dyn.weighed, null);          // 少 0.51 mL：不对应
+  assert.ok(probe(V, V + 0.49).dyn.weighed !== null);          // 溢水杯多溢 0.49 mL：对应
+  assert.equal(probe(V, V + 0.51).dyn.weighed, null);          // 多溢 0.51 mL：不对应
+  // 正好 0.5 mL：对应（V = 0 时算术是精确的）
+  const air = make({}, { g: 10 });
+  buoyancy.toggleHung(air);
+  air.ops.bucketVol = 0.5;
+  run(air, STILL + 0.1);
+  assert.deepEqual(air.dyn.weighed, { g: 0, v: 0.5 });
+  air.ops.bucketVol = 0.5000001; run(air, STILL + 0.1);
+  assert.equal(air.dyn.weighed, null);
+  assert.equal(buoyancy.status(air), STATUS.air);
 });
 
 test('作废：倒入量筒后再改深度 → weighed / poured 清空，不能记录（深度没变则不清）', () => {
@@ -278,12 +390,12 @@ test('作废：倒入量筒后再改深度 → weighed / poured 清空，不能�
   s.ops.depth = 4; once(s);                                    // 改深度：V 变了
   assert.equal(s.dyn.weighed, null);
   assert.equal(s.dyn.poured, null);
-  assert.equal(buoyancy.status(s), STATUS.noWeigh);
-  assert.equal(buoyancy.recordGate(s), STATUS.noWeigh);
+  assert.equal(buoyancy.status(s), STATUS.mismatch);           // 桶是空的、量筒里是浸没时的那一份：与当前深度不对应
+  assert.equal(buoyancy.recordGate(s), STATUS.mismatch);
   assert.equal(s.ops.cylVol, 62.83185307179586);               // 量筒里的液体还在，只是这一行不能记了
-  s.ops.depth = 5; run(s, STILL + 0.1);                        // 回到浸没：桶里还是空的（溢水杯没有再溢），要提出来重做
+  s.ops.depth = 5; run(s, STILL + 0.1);                        // 回到浸没：桶里还是空的（溢水杯没有再溢），要提出来、倒掉量筒再重做
   assert.equal(s.ops.bucketVol, 0);
-  assert.equal(buoyancy.status(s), STATUS.noWeigh);
+  assert.equal(buoyancy.status(s), STATUS.mismatch);
   assert.equal(buoyancy.pour(s), false);
   // 物重不受影响
   near(s.dyn.gAir, 1.7, 1e-9);
@@ -412,15 +524,20 @@ test('toggleHung / pour：挂起时清空 weighed（要重新称）；没称过�
   assert.equal(buoyancy.pour(b), false);
   assert.equal(JSON.stringify(b), snapB);
   assert.equal(b.ops.hung, true);
-  // 桶里正好 1 mL：可以
-  const c = make({ bucketVol: 1 }, { g: 10 });
+  // 桶里 1 mL 出头（正好是这一深度排开的）：可以。桶里 1 mL 但物块在空气中（不对应）：不能称，也就不能倒
+  const c = make({}, { g: 10 });
+  spill(c, 0.08);                                               // 排开 π·4·0.08 = 1.005 mL
   buoyancy.toggleHung(c); run(c, STILL + 0.1);
   assert.equal(buoyancy.pour(c), true);
-  assert.deepEqual(c.dyn.poured, { v: 1 });
-  assert.equal(c.ops.cylVol, 1);
+  assert.deepEqual(c.dyn.poured, { v: vol('al', 0.08) });
+  assert.equal(c.ops.cylVol, vol('al', 0.08));
   assert.equal(c.ops.bucketVol, 0);
   assert.equal(c.ops.hung, false);
   assert.equal(c.dyn.weighed.g, 0);                             // 0.01 N → 0.0 N
+  const lone = make({ bucketVol: 1 }, { g: 10 });
+  buoyancy.toggleHung(lone); run(lone, STILL + 0.1);
+  assert.equal(lone.dyn.weighed, null);
+  assert.equal(buoyancy.pour(lone), false);
   // 称重后再挂 / 放都不影响倒入
   const d = make({}, { g: 10 });
   spill(d, 2.5);
@@ -448,9 +565,11 @@ test('一步之内的先后顺序：上下文作废 → 溢出记账 → V 变�
   assert.equal(a.dyn.poured, null);
   assert.equal(a.dyn.still, 0);
   assert.deepEqual(a.dyn.ctx, { liquid: 'water', object: 'fe', g: 10 });
-  run(a, STILL + 0.1);                                          // 稳定后重新称：桶是空的
-  assert.deepEqual(a.dyn.weighed, { g: 0, v: 0 });
-  assert.equal(buoyancy.status(a), STATUS.noG);
+  run(a, STILL + 0.1);                                          // 稳定后也不能称：桶是空的，物块排开 20.1 mL
+  assert.equal(a.dyn.weighed, null);
+  assert.equal(buoyancy.status(a), STATUS.noG);                 // 没测物重排在"不对应"前面
+  a.dyn.gAir = 1.7;
+  assert.equal(buoyancy.status(a), STATUS.mismatch);
   // (b) 改深度 + 小桶挂着 + 已称重：同一歩里清空，不会在这一步重新记
   const b = make({}, { g: 10 });
   spill(b, 2.5);
@@ -463,7 +582,8 @@ test('一步之内的先后顺序：上下文作废 → 溢出记账 → V 变�
   assert.equal(b.ops.bucketVol, bucket);
   near(b.dyn.spilled, 62.83185307179586, 1e-9);
   run(b, STILL + 0.1);
-  assertWeighed(b.dyn.weighed, 0.3, bucket, '(b) 重新稳定后: ');
+  assert.equal(b.dyn.weighed, null);                           // 稳定后也不能称：桶里 31.4 mL，物块排开 62.8 mL
+  assert.equal(buoyancy.status(b), STATUS.mismatch);
   // (c) 物块提出液面：spilled 归零、桶不变、V 变化清空 weighed / poured；物重留着
   const c = make({}, { g: 10 });
   measure(c, 2.5);

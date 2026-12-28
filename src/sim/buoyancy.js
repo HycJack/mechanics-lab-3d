@@ -21,6 +21,7 @@ const V_STEP = 2;                  // 量筒分度（mL）
 const TIE_BAND = 0.03;             // 离"两格正中间"多近算压线（格）：0.1 N 的测力计是 0.003 N，2 mL 的量筒是 0.06 mL
 const AIR_EPS = 0.0005;            // depth 小于它，状态就算"物块在空气中"（cm，规格 6.3 的状态表）
 const POUR_MIN = 1;                // 桶里至少 1 mL 才倒得进量筒（规格 6.3）
+const MATCH_EPS = 0.5;             // 小桶里的液体、已溢出体积与当前排开体积相差不超过这么多才算对应（mL，规格 6.3）
 const TOL = 0.2;                   // 结论容差：|F浮 − G排| ≤ 0.2 N（规格 6.6）
 const V_SPAN = 5;                  // 结论要求两组 V 至少相差 5 mL（规格 6.6）
 const MIN_ROWS = 3;                // 结论至少要 3 行可记录的数据（规格 6.6）
@@ -32,6 +33,9 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const hasWeighed = (w) => !!w && typeof w === 'object' && isNum(w.g) && isNum(w.v);
 const hasPoured = (p) => !!p && typeof p === 'object' && isNum(p.v);
 const nonNeg = (v) => { const n = +v; return Number.isFinite(n) && n > 0 ? n : 0; };   // 体积：非数字、负数、非有限数都回 0
+/** 对应检查（规格 6.3）：小桶里的液体、溢水杯已溢出的体积都正好是当前浸入深度排开的体积 */
+const matches = (bucketVol, spilled, V) => Math.abs(bucketVol - V) <= MATCH_EPS && Math.abs(spilled - V) <= MATCH_EPS;
+const bucketMatches = (s) => matches(s.ops.bucketVol, s.dyn.spilled, displaced(s));
 
 export function createState() {
   return {
@@ -132,7 +136,8 @@ export function scaleB(s, noise = false) {
  *      物块提出液面（depth = 0）时 spilled = 0，溢水杯补满到杯嘴。
  *   ③ V 与上一步不同：weighed、poured 作废（它们记的是上一个浸入深度下的值）。
  *   ④ 稳定计时：V、hung、上下文都没变才累计 still，否则归零。
- *   ⑤ 稳定满 STILL_TIME 后记快照：depth = 0 记 gAir，hung 记 weighed。
+ *   ⑤ 稳定满 STILL_TIME 后记快照：depth = 0 记 gAir；hung 且桶里液体与浸入深度对应才记 weighed，
+ *      不对应时不能称（已经记下的也作废）。倒入量筒之后桶是空的、weighed 是这一行的证据，不清。
  * 任何一步算出的数不是有限数 → 置 fault、不写任何状态。
  */
 export function step(s, dt, noise = true) {
@@ -160,7 +165,9 @@ export function step(s, dt, noise = true) {
   const fb = o.hung ? readB(s, bucketVol, noise) : null;
   const settled = still >= STILL_TIME;
   if (settled && o.depth <= 0) gAir = fa;
-  if (settled && fb !== null) weighed = { g: fb, v: bucketVol };
+  const consistent = matches(bucketVol, spilled, V);
+  if (consistent) { if (settled && fb !== null) weighed = { g: fb, v: bucketVol }; }
+  else if (poured === null) weighed = null;
   const finite = [V, lastV, bucketVol, cylVol, spilled, still, fa, fb].every((x) => x === null || Number.isFinite(x))
     && (gAir == null || Number.isFinite(gAir)) && (weighed == null || hasWeighed(weighed));
   if (!finite) {
@@ -201,6 +208,15 @@ export function emptyCylinder(s) {
   return s;
 }
 
+/** 倒掉小桶里的液体，小桶放回杯嘴下方（规格 6.3）。倒掉之后要把物块提出液面再重新下放，桶里才是这一轮排开的液体 */
+export function emptyBucket(s) {
+  s.ops.bucketVol = 0;
+  s.dyn.weighed = null;
+  s.ops.hung = false;
+  s.dyn.still = 0;                   // 挂着的桶被放下来：读数重新稳定
+  return s;
+}
+
 // ───────────── 状态 ─────────────
 
 /** 状态：能记录时是"可记录"，否则是原因（规格 6.3 的表，按顺序取第一条） */
@@ -208,6 +224,7 @@ export function status(s) {
   const o = s.ops, d = s.dyn;
   if (o.depth < AIR_EPS) return '物块在空气中';
   if (!isNum(d.gAir)) return '还没有测物重（把物块提到液面上）';
+  if (!hasWeighed(d.weighed) && !bucketMatches(s)) return '小桶里的液体与浸入深度不对应（把物块提出液面、倒掉小桶里的液体，再重新下放）';
   if (!hasWeighed(d.weighed)) return '小桶还没挂到测力计 B 称重';
   if (!hasPoured(d.poured)) return '还没把桶里的液体倒入量筒';
   if (!(d.still >= STILL_TIME)) return '读数未稳定';
