@@ -1,4 +1,4 @@
-// 器材陈列（开发用）：把第一期的器材和第二期的木块、长木板、斜面摆出来截图检查。文件以 _ 开头，不会被打包成正式预览页。
+// 器材陈列（开发用）：把第一期的器材和第二期的木块、长木板、斜面、阿基米德原理的器材摆出来截图检查。文件以 _ 开头，不会被打包成正式预览页。
 import * as THREE from 'three';
 import { buildStand } from '../apparatus/stand.js';
 import { buildLeverBeam, BEAM } from '../apparatus/lever-beam.js';
@@ -7,6 +7,10 @@ import { buildSpringScale } from '../apparatus/spring-scale.js';
 import { buildBlock } from '../apparatus/block.js';
 import { buildBoard } from '../apparatus/board.js';
 import { buildIncline } from '../apparatus/incline.js';
+import { buildRetortStand, RETORT } from '../apparatus/retort-stand.js';
+import { buildOverflowCan } from '../apparatus/overflow-can.js';
+import { buildBucket } from '../apparatus/bucket.js';
+import { buildCylinder } from '../apparatus/cylinder.js';
 
 const sim = {
   createState: () => ({ params: {}, ops: {}, dyn: {}, t: 0 }),
@@ -18,12 +22,18 @@ const sim = {
   conclude: () => ({ ok: true, text: '' }),
 };
 
-const LEVER_Z = -31;                                      // 杠杆支架挪到最后面
+const LEVER_X = -22;                                      // 杠杆支架挪到左后方，给右后方的阿基米德器材让出位置
+const LEVER_Z = -31;                                      // 杠杆支架在最后面
 const BOARD_X = -40;                                      // 木板左端
 const BOARD_Z = { wood: 15, cotton: 1, towel: -13 };      // 三块木板的前后位置（cm）
 const INCLINE_X = -52;                                    // 斜面铰链的世界 x：板身占 x ∈ [−52, 48]，竖直刻度尺在 x ≈ 45–50
 const INCLINE_Z = 31;                                     // 斜面放在最前面（底座占 z ∈ [22, 40]）
 const INCLINE_BLOCK_X = 30;                               // 木块中心离铰链的距离（沿板，cm）
+const BUOY_X = 31;                                        // 铁架台位置：底座占 x ∈ [18, 44]、z ∈ [−38, −22]
+const BUOY_Z = -30;
+const CYLINDER_POS = [53.5, 0, -24.5];                    // 量筒位置
+const SPOUT_OFFSET = 1.5;                                 // 小桶中心在杯嘴出水点之外 1.5 cm：水流从提梁旁边落进桶里
+const SCALE_LEN = 12;                                     // 弹簧测力计挂钩到拉环圆心的距离（未伸长时）
 
 export default {
   id: '_apparatus',
@@ -43,8 +53,8 @@ export default {
     const pivotY = 28;
     const stand = buildStand({ pivotY });
     const beam = buildLeverBeam();
-    stand.position.z = LEVER_Z;
-    beam.position.set(0, pivotY, LEVER_Z);
+    stand.position.set(LEVER_X, 0, LEVER_Z);
+    beam.position.set(LEVER_X, pivotY, LEVER_Z);
     beam.userData.setNuts(-1.5, 1);
     group.add(stand, beam);
     // 三个钩码串成一串，挂在尺身左端 20 cm 的羊眼上：最上面的钩子穿过尺身的羊眼，下面两个首尾相接
@@ -108,6 +118,28 @@ export default {
     };
     placeOnIncline();
 
+    // 阿基米德原理的器材：铁架台 + 坐在底座上的溢水杯 + 杯嘴下方的小桶 + 量筒 + 挂在两根横杆上的测力计
+    const retort = buildRetortStand();
+    retort.position.set(BUOY_X, 0, BUOY_Z);
+    const armA = retort.userData.armPoint(0);
+    const armB = retort.userData.armPoint(1);
+    const can = buildOverflowCan();
+    can.position.set(armA.x, RETORT.baseTop, armA.z);          // 杯轴在横杆 A 的挂点正下方，杯底坐在底座顶面上
+    const bucket = buildBucket();
+    bucket.position.set(can.userData.spout.x + SPOUT_OFFSET, 0, can.userData.spout.z);
+    const cylinder = buildCylinder();
+    cylinder.position.set(...CYLINDER_POS);
+    const scaleA = buildSpringScale();
+    const scaleB = buildSpringScale();
+    for (const [s, arm, ext] of [[scaleA, armA, 1.7], [scaleB, armB, 0.4]]) {
+      s.rotation.z = Math.PI;                                  // 挂钩朝下，筒身朝上
+      s.userData.setExtension(ext);
+      s.position.set(arm.x, arm.y - SCALE_LEN - ext, arm.z);   // 拉环圆心在挂点上
+    }
+    bucket.userData.setVolume(40);                             // 陈列时让小桶和量筒里有点液体，方便看液面
+    cylinder.userData.setVolume(62.8);
+    group.add(retort, can, bucket, cylinder, scaleA, scaleB);
+
     return {
       group,
       sync() {},
@@ -129,6 +161,27 @@ export default {
         placeOnIncline();
       },
       incline,
+      /** 开发用：换液体（溢水杯、小桶、量筒一起换） */
+      setLiquid(key = 'water') {
+        for (const m of [can, bucket, cylinder]) m.userData.setLiquid(key);
+      },
+      /** 开发用：设小桶与量筒里的液体体积（mL） */
+      setVolumes(bucketVol = 62.8, cylinderVol = 62.8) {
+        bucket.userData.setVolume(bucketVol);
+        cylinder.userData.setVolume(cylinderVol);
+      },
+      /** 开发用：设溢水杯液面高度（cm，相对杯底；8 = 满到杯嘴） */
+      setCanLevel(y = 8) {
+        can.userData.surfaceY = y;
+      },
+      /** 开发用：移动横杆 A 的挂点高度（cm） */
+      setArmA(y) {
+        retort.userData.setArmHeight(0, y);
+      },
+      retort,
+      can,
+      bucket,
+      cylinder,
     };
   },
 };
