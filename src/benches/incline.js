@@ -72,9 +72,9 @@ export default {
     return `还没有匀速：${st}`;
   },
 
-  /** 存档恢复后整理位置相关的 ops（规格 §5.3）：存档里没有木块位置，木块总从坡底开始，手放回 17 cm、电机关掉 */
+  /** 存档恢复后整理位置相关的 ops（规格 §5.3）：存档里没有木块位置，木块总从坡底开始，手放回测力计原长处（X0 + HAND_MIN）、电机关掉 */
   restore(state) {
-    state.ops.hand = 17;
+    state.ops.hand = (sim.X0 + sim.HAND_MIN) * 100;   // 常量取自内核：起点后移过（X0 = 0.09 m），不写死厘米数
     if (state.ops.motor) state.ops.motor.on = false;
   },
 

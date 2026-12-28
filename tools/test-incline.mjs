@@ -34,6 +34,8 @@ const nearAt = (p, q, tol = 0.01) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol
 
 // 规格 §3.2 / §5 的常量，独立写出（不取自内核）：板长 1 m，木块 100 g，钩码 50 g，g = 10 N/kg，木板 μ = 0.30，棉布 μ = 0.45
 const HINGE_X = -50;                      // 铰链的世界 x（cm）
+const X0 = 9;                             // 起点：木块挂钩离铰链 9 cm（内核 X0 = 0.09 m）
+const HAND0 = X0 + 12;                    // 起点时手的位置（cm）：测力计原长 12 cm
 const HOOK_X = 4.81;                      // 木块中心到挂钩挂点的距离（cm）
 const TOP = { wood: 1.2, cotton: 1.35 };  // 板面高度（cm）
 const MU = { wood: 0.30, cotton: 0.45 };
@@ -90,8 +92,13 @@ try {
     const block = g.getObjectByName('block');
     const scale = g.getObjectByName('spring-scale');
     const weights = g.getObjectByName('weights');
+    // 木块后下角（局部 x = −4、y = 0）沿板离铰链多远（cm）：把世界坐标投影到板的方向上。≥ 0 表示木块整个在板面上
+    block.updateWorldMatrix(true, false);
+    const corner = block.localToWorld(new THREE.Vector3(-4, 0, 2.5));
+    const th = incline.userData.angle;
+    const rear = (corner.x - incline.position.x) * Math.cos(th) + (corner.y - incline.position.y) * Math.sin(th);
     return {
-      height: incline.userData.height, angle: incline.userData.angle, top: incline.userData.top,
+      height: incline.userData.height, angle: incline.userData.angle, top: incline.userData.top, rear: +rear.toFixed(4), rearY: +corner.y.toFixed(4),
       boardSurface: board.userData.surface, cotton: g.getObjectByName('pad-cotton').visible, towel: g.getObjectByName('pad-towel').visible,
       block: at(block), blockRot: block.rotation.z, hookLocal: block.userData.hookLocal.toArray(),
       hook: at(scale), ring: at(scale.userData.ring), scaleRot: scale.rotation.z,
@@ -137,7 +144,11 @@ try {
   /** 支架挂钩命中代理的正面（z = 7.15）上、托杆上方 1 cm 的一点：按在这里拖的就是挂钩 */
   const hookPoint = () => screenOf({ name: 'hook-hit', local: [0, 1, 7.15] });
   const hookPointUp = (dy) => screenOf({ name: 'hook-hit', local: [0, 1, 7.15] }, [0, dy, 0]);
-  const ringPoint = () => screenOf({ name: 'ring-hit' });
+  /**
+   * 拉环圆片上偏离圆心 1 cm 的一点（可再加沿斜面的世界偏移）。不按圆心：圆心正好是拉杆端面所在的位置，
+   * 射线在那里同时碰到圆片和拉杆端面（同一深度），拾取到谁取决于浮点噪声（摩擦试验台同样偏离圆心按）
+   */
+  const ringPoint = (offset = [0, 0, 0]) => screenOf({ name: 'ring-hit' }, [0.8 + offset[0], 0.6 + offset[1], 0]);
   const wirePoint = () => screenOf({ name: 'ring', local: [0, 0.5, 0.08] });   // 拉环钢丝的前表面
   const weightPoint = () => screenOf({ name: 'weights', index: 0, local: [0, -1.85, 0.8] });   // 最前面那只钩码的圆柱正面
   const labels = () => lab(() => [...document.querySelectorAll('#labels .label')].map((t) => ({ text: t.textContent, hidden: t.hidden })));
@@ -186,10 +197,11 @@ try {
   await frames(2);
   let s = await snap();
   let m = await model();
-  check('初始：h = 20、空木块、木板、木块在坡底、静止、示数为 0、手在 17 cm、电机是关的、效率显示「—」',
-    s.status === '静止' && s.F === 0 && s.n === 0 && s.h === 20 && s.boardH === 20 && s.surface === 'wood' && s.surfaceLabel === '木板' && near(s.x, 0.05, 1e-12) && near(s.hand, 17, 1e-9) && s.motorOn === false && near(s.G, 1, 1e-9) && s.eta === 0, JSON.stringify(s));
-  check('初始模型：木块着地面中心在板上 0.19 cm 处并随板倾斜，测力计沿斜面挂在挂钩上（挂钩在板上 5 cm），拉环在板上 17 cm 处',
-    nearAt(m.block, onBoard(5 - HOOK_X, 0, 20)) && near(m.blockRot, Math.asin(0.2), 1e-12) && nearAt(m.hook, onBoard(5, 1.5, 20)) && nearAt(m.ring, onBoard(17, 1.5, 20)) && near(m.scaleRot, Math.PI / 2 + Math.asin(0.2), 1e-9) && !m.weightsShown, JSON.stringify(m));
+  check('初始：h = 20、空木块、木板、木块在坡底、静止、示数为 0、手在 21 cm、电机是关的、效率显示「—」',
+    s.status === '静止' && s.F === 0 && s.n === 0 && s.h === 20 && s.boardH === 20 && s.surface === 'wood' && s.surfaceLabel === '木板' && near(s.x, X0 / 100, 1e-12) && near(s.hand, HAND0, 1e-9) && s.motorOn === false && near(s.G, 1, 1e-9) && s.eta === 0, JSON.stringify(s));
+  check(`初始模型：木块着地面中心在板上 ${X0 - HOOK_X} cm 处并随板倾斜，测力计沿斜面挂在挂钩上（挂钩在板上 ${X0} cm），拉环在板上 ${HAND0} cm 处`,
+    nearAt(m.block, onBoard(X0 - HOOK_X, 0, 20)) && near(m.blockRot, Math.asin(0.2), 1e-12) && nearAt(m.hook, onBoard(X0, 1.5, 20)) && nearAt(m.ring, onBoard(HAND0, 1.5, 20)) && near(m.scaleRot, Math.PI / 2 + Math.asin(0.2), 1e-9) && !m.weightsShown, JSON.stringify(m));
+  check(`起点时木块整个在板面上：后下角沿板离铰链 ${X0 - HOOK_X - 4} cm（≥ 0，不悬出板端）`, m.rear >= 0 && near(m.rear, X0 - HOOK_X - 4, 0.01), `后下角沿板 ${m.rear} cm，世界 y = ${m.rearY} cm`);
   let tags = await labels();
   check('初始浮标：F、G、η 三个，都可见；η 还没有意义，写「—」', tags.length === 3 && tags.every((t) => !t.hidden) && tags.map((t) => t.text).join(' | ') === 'F = 0.0 N | G = 1.00 N | η = —', JSON.stringify(tags));
   const ann = await lab(() => { const v = window.__lab.app.view; const st = window.__lab.app.runtime.state; const n = v.labels(st).length; v.setAnnotations(false); const off = v.labels(st).length; v.setAnnotations(true); return { n, off, on: v.labels(st).length }; });
@@ -211,25 +223,25 @@ try {
   await drag(await blockPoint(), await screenOf({ name: 'block', local: [0, 1.5, 2.5] }, along(5)));
   await frames(2);
   s = await snap(); m = await model();
-  check('暂停时把木块沿斜面拖 5 cm：模型立即跟手（挂钩到板上 10 cm），拉环退到 22 cm，内核时间不走', s.t === t0 && near(s.x, 0.10, 1e-6) && near(s.hand, 22, 1e-6) && nearAt(m.block, onBoard(10 - HOOK_X, 0, 23), 0.02) && nearAt(m.ring, onBoard(22, 1.5, 23), 0.02), `t = ${s.t}，x = ${s.x}，hand = ${s.hand}，木块模型 ${m.block}`);
+  check(`暂停时把木块沿斜面拖 5 cm：模型立即跟手（挂钩到板上 ${X0 + 5} cm），拉环退到 ${X0 + 17} cm，内核时间不走`, s.t === t0 && near(s.x, (X0 + 5) / 100, 1e-6) && near(s.hand, X0 + 17, 1e-4) && nearAt(m.block, onBoard(X0 + 5 - HOOK_X, 0, 23), 0.02) && nearAt(m.ring, onBoard(X0 + 17, 1.5, 23), 0.02), `t = ${s.t}，x = ${s.x}，hand = ${s.hand}，木块模型 ${m.block}`);
   await drag(await wirePoint(), await screenOf({ name: 'ring', local: [0, 0.5, 0.08] }, along(1)));
   s = await snap();
-  check('暂停时按在拉环钢丝上沿斜面拖 1 cm：手的目标移动 1 cm（22 → 23）', near(s.hand, 23, 0.01), `hand = ${s.hand}`);
+  check(`暂停时按在拉环钢丝上沿斜面拖 1 cm：手的目标移动 1 cm（${X0 + 17} → ${X0 + 18}）`, near(s.hand, X0 + 18, 0.01), `hand = ${s.hand}`);
   await frames(2);
-  await drag(await ringPoint(), await screenOf({ name: 'ring-hit' }, along(2)));
+  await drag(await ringPoint(), await ringPoint(along(2)));
   await frames(2);
   s = await snap(); m = await model();
-  check('暂停时按在拉环圆片上沿斜面拖 2 cm：拉环模型立即跟手（手在 25 cm，测力计按几何距离伸长 3 cm），内核时间不走', s.t === t0 && near(s.hand, 25, 0.01) && nearAt(m.ring, onBoard(25, 1.5, 23), 0.02), `t = ${s.t}，hand = ${s.hand}，拉环模型 ${m.ring}`);
+  check(`暂停时按在拉环圆片上（偏离圆心 1 cm）沿斜面拖 2 cm：拉环模型立即跟手（手在 ${X0 + 20} cm，测力计按几何距离伸长 3 cm），内核时间不走`, s.t === t0 && near(s.hand, X0 + 20, 0.01) && nearAt(m.ring, onBoard(X0 + 20, 1.5, 23), 0.02), `t = ${s.t}，hand = ${s.hand}，拉环模型 ${m.ring}`);
   await page.click('#btn-run');
   await click(await blockPoint(), { button: 'right' });
   s = await snap();
-  check('恢复运行后右键木块：放回坡底（挂钩回到 5 cm，手回到 17 cm）', s.running === true && near(s.x, 0.05, 1e-12) && s.hand >= 17 - 1e-9 && s.hand < 17.3 && s.F <= 0.1, `x = ${s.x}，hand = ${s.hand}，F = ${s.F}`);
+  check(`恢复运行后右键木块：放回坡底（挂钩回到 ${X0} cm，手回到 ${HAND0} cm）`, s.running === true && near(s.x, X0 / 100, 1e-12) && s.hand >= HAND0 - 1e-9 && s.hand < HAND0 + 0.3 && s.F <= 0.1, `x = ${s.x}，hand = ${s.hand}，F = ${s.F}`);
 
   // ── 3) 面板滑块把高度调到 20（先拨到 10 看模型跟着变），再拖动支架挂钩到 30 ──
   await setSlider(10);
   await frames(2);
   s = await snap(); m = await model();
-  check('面板滑块拨到 10：ops.h = 10，斜面模型跟着放平（θ = asin 0.1）', s.h === 10 && m.height === 10 && near(m.angle, Math.asin(0.1), 1e-12) && nearAt(m.hook, onBoard(5, 1.5, 10)), `h = ${s.h}，模型高度 ${m.height}`);
+  check('面板滑块拨到 10：ops.h = 10，斜面模型跟着放平（θ = asin 0.1）', s.h === 10 && m.height === 10 && near(m.angle, Math.asin(0.1), 1e-12) && nearAt(m.hook, onBoard(X0, 1.5, 10)), `h = ${s.h}，模型高度 ${m.height}`);
   await setSlider(20);
   await frames(2);
   s = await snap();
@@ -237,9 +249,9 @@ try {
   await drag(await hookPoint(), await hookPointUp(10));
   await frames(2);
   s = await snap(); m = await model();
-  check('拖动支架挂钩拖高 10 cm：ops.h = 30，斜面、木块、测力计、拉环都跟着走，面板滑块跟着回到 30',
-    s.h === 30 && m.height === 30 && near(m.angle, Math.asin(0.3), 1e-12) && nearAt(m.block, onBoard(5 - HOOK_X, 0, 30)) && nearAt(m.hook, onBoard(5, 1.5, 30)) && nearAt(m.ring, onBoard(17, 1.5, 30))
-    && near(m.scaleRot, Math.PI / 2 + Math.asin(0.3), 1e-9) && (await sliderValue()) === '30', `h = ${s.h}，模型高度 ${m.height}，滑块 ${await sliderValue()}`);
+  check('拖动支架挂钩拖高 10 cm：ops.h = 30，斜面、木块、测力计、拉环都跟着走，面板滑块跟着回到 30；最陡时木块后下角仍在板面上、不碰铰链底板',
+    s.h === 30 && m.height === 30 && near(m.angle, Math.asin(0.3), 1e-12) && nearAt(m.block, onBoard(X0 - HOOK_X, 0, 30)) && nearAt(m.hook, onBoard(X0, 1.5, 30)) && nearAt(m.ring, onBoard(HAND0, 1.5, 30))
+    && near(m.scaleRot, Math.PI / 2 + Math.asin(0.3), 1e-9) && (await sliderValue()) === '30' && m.rear >= 0 && m.rearY > 0.3, `h = ${s.h}，模型高度 ${m.height}，滑块 ${await sliderValue()}，后下角沿板 ${m.rear} cm、y = ${m.rearY} cm`);
 
   // ── 4) 打开「匀速拖动」：匀速但拉过的距离不到 10 cm 时不能记录；拉过 10 cm 后 F ≈ 0.586 N，记录第 1 行 ──
   await page.click('#p-controls .field-toggle input');
@@ -265,7 +277,7 @@ try {
   // ── 5) 右键木块放回坡底；单击板面 → 棉布；步进器加到 2 个钩码 → 匀速 → F ≈ 1.459 N，记录第 2 行 ──
   await click(await blockPoint(), { button: 'right' });
   s = await snap();
-  check('右键木块：放回坡底（挂钩回到 5 cm，手回到 17 cm 附近，电机还开着）', near(s.x, 0.05, 1e-12) && s.hand >= 17 - 1e-9 && s.hand < 17.3 && s.motorOn === true, `x = ${s.x}，hand = ${s.hand}`);
+  check(`右键木块：放回坡底（挂钩回到 ${X0} cm，手回到 ${HAND0} cm 附近，电机还开着）`, near(s.x, X0 / 100, 1e-12) && s.hand >= HAND0 - 1e-9 && s.hand < HAND0 + 0.3 && s.motorOn === true, `x = ${s.x}，hand = ${s.hand}`);
   await click(await boardPoint(45));
   await frames(2);
   s = await snap(); m = await model();
@@ -314,7 +326,7 @@ try {
   await click(await blockPoint());
   await page.keyboard.up('Shift');
   s = await snap();
-  check('Shift+单击木块：放回坡底（触屏没有右键时的等价操作）', near(s.x, 0.05, 1e-12) && s.hand >= 17 - 1e-9 && s.hand < 17.3, `x = ${s.x}，hand = ${s.hand}`);
+  check('Shift+单击木块：放回坡底（触屏没有右键时的等价操作）', near(s.x, X0 / 100, 1e-12) && s.hand >= HAND0 - 1e-9 && s.hand < HAND0 + 0.3, `x = ${s.x}，hand = ${s.hand}`);
 
   // ── 7) 三组后「得出结论」 ──
   await page.click('#btn-conclude');
@@ -349,7 +361,7 @@ try {
   await waitLab();
   await frames(2);
   s = await snap();
-  check('刷新后存档恢复：3 行数据、4 个钩码、高度 30、木板都在；木块回到坡底、电机是关的、手在 17 cm', s.rows === 3 && s.n === 4 && s.h === 30 && s.surface === 'wood' && near(s.x, 0.05, 1e-9) && s.motorOn === false && near(s.hand, 17, 1e-9) && (await toggle()) === false && (await sliderValue()) === '30', JSON.stringify({ rows: s.rows, n: s.n, h: s.h, surface: s.surface, x: s.x, hand: s.hand, motorOn: s.motorOn }));
+  check(`刷新后存档恢复：3 行数据、4 个钩码、高度 30、木板都在；木块回到坡底、电机是关的、手在 ${HAND0} cm`, s.rows === 3 && s.n === 4 && s.h === 30 && s.surface === 'wood' && near(s.x, X0 / 100, 1e-9) && s.motorOn === false && near(s.hand, HAND0, 1e-9) && (await toggle()) === false && (await sliderValue()) === '30', JSON.stringify({ rows: s.rows, n: s.n, h: s.h, surface: s.surface, x: s.x, hand: s.hand, motorOn: s.motorOn }));
 
   // ── 10) 拉到坡顶：电机自动关，记录被挡住并写明原因 ──
   await page.click('#p-controls .field-toggle input');
