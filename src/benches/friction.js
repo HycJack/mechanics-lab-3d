@@ -117,6 +117,7 @@ export default {
     const ring = scale.userData.ring;
     const ringHits = new THREE.Group();
     ringHits.name = 'ring-hit';
+    ringHits.position.z = 0.1;                 // 圆片比拉杆端面靠近相机 1 mm：圆心与端面同深时，按在圆心会被筒身热点抢走
     const ringFront = proxy(new THREE.CircleGeometry(1.4, 20), ringHits);
     const ringBack = proxy(new THREE.CircleGeometry(1.4, 20), ringHits);
     ringBack.rotation.y = Math.PI;

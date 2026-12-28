@@ -7,7 +7,7 @@ import { PULL_SPEEDS, createPull, stepPull } from '../core/pull.js';
 import { BLOCK, MU_STATIC_RATIO, SCALE, SURFACES, WEIGHT_MASS } from './solids.js';
 
 export const L = 1.00;            // 斜面长（m）
-export const X_MIN = 0.09;        // 木块挂钩沿斜面位置的下限（m）：木块后端在板面下端之内 1.19 cm（与摩擦木板一致）
+export const X_MIN = 0.09;        // 木块挂钩沿斜面位置的下限（m）：木块后端在挂钩后 8.81 cm，起点时整块都在板面上（后端离板的下端 0.19 cm）
 export const X_MAX = 0.83;        // 上限：到顶
 export const X0 = 0.09;           // 起点
 export const HAND_MIN = 0.12;     // 手与木块的最小距离（m）：测力计原长，拉环不会穿过木块

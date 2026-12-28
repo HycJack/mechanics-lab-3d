@@ -233,8 +233,8 @@
 - Create: `src/sim/incline.js`、`tests/incline.test.mjs`
 
 **Interfaces:**
-- 导出与 friction 相同的函数集，常量 `L = 1.00`、`X_MIN = 0.05`、`X_MAX = 0.83`、`X0 = 0.05`、`H_MIN = 10`、`H_MAX = 30`、`H_STEP = 0.5`。
-- 状态：`ops: { h: 20, n: 0, surface: 'wood', hand: 17, motor: { on: false, speed: 4 } }`，`dyn` 同 friction。
+- 导出与 friction 相同的函数集，常量 `L = 1.00`、`X_MIN = 0.09`、`X_MAX = 0.83`、`X0 = 0.09`、`H_MIN = 10`、`H_MAX = 30`、`H_STEP = 0.5`。
+- 状态：`ops: { h: 20, n: 0, surface: 'wood', hand: 21, motor: { on: false, speed: 4 } }`，`dyn` 同 friction。
 - `step`：与 friction 相同的手 / 测力计部分；沿斜面的合力 `net = F − G·sinθ`；静止判据 `|net| ≤ μs·G·cosθ`；滑动时 `a = (net − μk·G·cosθ·sign(v)) / m`；`x` 到 0.83 停住、电机关（同样把目标退回手的位置 `o.hand = d.pull.x * 100`）。
 - `readouts`：规格 5.4。`s`、`hGain`、`F` 是显示值；`Wu = G·hGain / 100`、`Wt = F·s / 100`（J）、`eta = Wu / Wt · 100`（%）由显示值算出。
 - `capture` 的行带隐藏字段 `surface`、`k = hGain / s`。
@@ -268,7 +268,7 @@
 - `sync`：斜面 `setHeight(ops.h)`、`setSurface`；木块与钩码放在 `incline.userData.pointAt(x·100, top)`（返回世界坐标）；测力计沿斜面方向；浮标 F、G、η。
 - `recordGate(state)`：`sim.status(state)` 不是 `匀速` 时返回 `还没有匀速：${status}`；`已到终点` 时返回 `木块已到坡顶，把它拖回坡底再测`；沿斜面拉过的距离 `s = dyn.x − 0.05` 不到 0.10 m 时返回 `沿斜面拉过的距离还不到 10 cm，再往上拉一点再记录`（s 太短时 h′ 的一格误差会主导效率）；否则 `null`。
 - `controlHint`：`调高度：拖动支架挂钩（或用面板滑块）；放回坡底：右键木块；换接触面：单击板面。`
-- `restore(state)`：`ops.hand = 17`、`ops.motor.on = false`（内核没有同名的导出，试验台自己写）。
+- `restore(state)`：`ops.hand = (sim.X0 + sim.HAND_MIN) * 100`、`ops.motor.on = false`（内核没有同名的导出，试验台自己写）。
 
 **Steps:**
 - [ ] 写 bench；注册；预览截图两张（h = 10 初始、h = 30 匀速上坡中）。
@@ -276,10 +276,10 @@
   - 面板把高度调到 20 → 拖动支架挂钩到 30 → `ops.h` 变化、模型跟着。
   - 打开「匀速拖动」→ 等 `匀速` → `dyn.F ≈ 0.586 N`（空木块、h = 30、木板：1·(0.3 + 0.3·0.954)），面板读数在 {0.5, 0.6} 里；记录（1 行）。
   - 右键木块放回坡底；单击板面 → 棉布；步进器加到 2 个钩码 → 等 `匀速` → `dyn.F ≈ 1.459 N`（2·(0.3 + 0.45·0.954)）→ 记录。
-  - 右键木块放回坡底；单击板面两次回到木板；步进器加到 4 个钩码 → 等 `匀速` → 记录。
+  - 右键木块放回坡底；单击板面回到木板（板面只有木板、棉布两种，单击一下就换回来）；步进器加到 4 个钩码 → 等 `匀速` → 记录。
   - 三组后「得出结论」→ 文本含"不能省功"，三行各自起一行。
   - 拉过的距离不到 10 cm 时记录按钮禁用，旁边写着原因。
-  - 刷新后存档恢复：数据、钩码数、高度、接触面都在；木块回到坡底、电机是关的、手在 17 cm。
+  - 刷新后存档恢复：数据、钩码数、高度、接触面都在；木块回到坡底（x = 0.09 m）、电机是关的、手在 21 cm。
   - 暂停时拖动支架挂钩 / 木块：模型立即跟手。
   - 没有页面错误。
 - [ ] 跑 `npm test`、`node tools/test-incline.mjs`。
