@@ -1,11 +1,12 @@
 // 实验注册表：ready 为 true 的实验可以进入
 import lever from './lever.js';
 import friction from './friction.js';
+import incline from './incline.js';
 
 export const BENCHES = [
   { id: 'lever', name: '探究杠杆的平衡条件', grade: '初中', goal: '找出杠杆平衡时动力、动力臂、阻力、阻力臂之间的关系。', module: lever, ready: true },
   { id: 'friction', name: '探究影响滑动摩擦力大小的因素', grade: '初中', goal: '滑动摩擦力的大小与哪些因素有关？', module: friction, ready: true },
-  { id: 'incline', name: '探究斜面的机械效率', grade: '初中', goal: '斜面的机械效率与哪些因素有关？', ready: false },
+  { id: 'incline', name: '探究斜面的机械效率', grade: '初中', goal: '斜面的机械效率与哪些因素有关？', module: incline, ready: true },
   { id: 'buoyancy', name: '验证阿基米德原理', grade: '初中', goal: '浸在液体中的物体受到的浮力，与它排开的液体所受的重力有什么关系？', ready: false },
   { id: 'energy', name: '探究动能和势能的大小与哪些因素有关', grade: '初中', goal: '动能、重力势能的大小与哪些因素有关？', ready: false },
   { id: 'newton2', name: '探究加速度与力、质量的关系', grade: '高中', goal: '物体的加速度与它受到的力、它的质量有什么关系？', ready: false },
