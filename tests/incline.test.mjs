@@ -8,7 +8,7 @@ import { quantize } from '../src/core/instruments.js';
 const H = 1 / 240;                                   // 运行时固定步长（s）
 const MU = { wood: 0.3, cotton: 0.45 };              // 动摩擦因数（规格 3.2）
 const K = 100, L0 = 0.12, F_MAX = 5;                 // 测力计：劲度系数、原长、量程
-const L = 1.0, X0 = 0.05, X_MAX = 0.83;              // 斜面长、起点、终点（规格 5.3）
+const L = 1.0, X0 = 0.09, X_MAX = 0.83;              // 斜面长、起点、终点（规格 5.3）
 const mass = (n) => 0.1 + 0.05 * n;                  // kg
 const weight = (n, g) => mass(n) * g;                // 物重 G
 const slope = (h) => { const sin = h / 100 / L; return { sin, cos: Math.sqrt(1 - sin * sin) }; };   // sinθ = h / L
@@ -55,9 +55,9 @@ const noBadNumber = (o) => !JSON.stringify(o, (k, v) => (typeof v === 'number' &
 
 test('常量与初始状态', () => {
   assert.equal(incline.L, 1.00);
-  assert.equal(incline.X_MIN, 0.05);
+  assert.equal(incline.X_MIN, 0.09);
   assert.equal(incline.X_MAX, 0.83);
-  assert.equal(incline.X0, 0.05);
+  assert.equal(incline.X0, 0.09);
   assert.equal(incline.H_MIN, 10);
   assert.equal(incline.H_MAX, 30);
   assert.equal(incline.H_STEP, 0.5);
@@ -66,8 +66,8 @@ test('常量与初始状态', () => {
   assert.equal(incline.MAX_WEIGHTS, 4);
   const s = incline.createState();
   assert.deepEqual(s.params, { g: 10 });
-  assert.deepEqual(s.ops, { h: 20, n: 0, surface: 'wood', hand: 17, motor: { on: false, speed: 4 } });
-  assert.deepEqual(s.dyn, { x: 0.05, v: 0, a: 0, F: 0, pull: { x: 0.17, v: 0 }, still: 0, fault: false });
+  assert.deepEqual(s.ops, { h: 20, n: 0, surface: 'wood', hand: 21, motor: { on: false, speed: 4 } });
+  assert.deepEqual(s.dyn, { x: 0.09, v: 0, a: 0, F: 0, pull: { x: 0.21, v: 0 }, still: 0, fault: false });
   assert.equal(s.t, 0);
   assert.equal(incline.status(s), '静止');
   s.ops.motor.on = true;                              // 两个状态的 motor 互不共享
@@ -81,7 +81,7 @@ test('匀速上坡：h = 20 cm、木板、空木块，电机开 4 s 后木块匀
   near(s.dyn.F, pull(20, 'wood', 0, 10), 0.01, 'F: ');          // 0.2 + 0.3·0.9798 = 0.4939 N
   near(s.dyn.v * 100, 4, 0.01, 'v: ');                           // 木块跟着电机匀速
   near(s.dyn.pull.v * 100, 4, 0.01, '手的速度: ');
-  assert.ok(s.dyn.x > 0.15 && s.dyn.x < 0.25, `x = ${s.dyn.x}`); // 4 s × 4 cm/s = 16 cm 上下（起步有一段静止）
+  assert.ok(s.dyn.x > 0.19 && s.dyn.x < 0.29, `x = ${s.dyn.x}`); // 4 s × 4 cm/s = 16 cm 上下（起步有一段静止）
   near(val(s, 'F'), 0.5, 1e-9);
   near(val(s, 'v'), 4, 1e-9);
   assert.equal(incline.status(run(s, 3)), '匀速');               // 之后一直保持
@@ -132,7 +132,7 @@ test('到顶：电机自动关，目标退回手的位置，读数不再爬升',
   let t = 0;
   while (incline.status(s) !== '已到终点' && t < 40) { incline.step(s, H); t += H; }
   assert.equal(incline.status(s), '已到终点');
-  assert.ok(t > 18 && t < 22, `走了 ${t} s`);              // 78 cm ÷ 4 cm/s = 19.5 s
+  assert.ok(t > 17 && t < 21, `走了 ${t} s`);              // 74 cm ÷ 4 cm/s = 18.5 s
   assert.equal(s.dyn.x, 0.83);
   assert.equal(s.dyn.v, 0);
   assert.equal(s.ops.motor.on, false);
@@ -147,8 +147,8 @@ test('到顶：电机自动关，目标退回手的位置，读数不再爬升',
   near(s.dyn.F, F0, 1e-6, '读数保持: ');                   // 手补上了木块被终点截掉的那一段，停稳后的拉力不变
   assert.equal(s.dyn.x, 0.83);
   near(val(s, 'F'), 0.5, 1e-9);
-  near(val(s, 's'), 78, 1e-9);                            // 沿斜面拉过的距离：0.83 − 0.05 = 0.78 m
-  near(val(s, 'hGain'), 15.6, 1e-9);                      // 78 cm × sinθ(20 cm) = 15.6 cm
+  near(val(s, 's'), 74, 1e-9);                            // 沿斜面拉过的距离：0.83 − 0.09 = 0.74 m
+  near(val(s, 'hGain'), 14.8, 1e-9);                      // 74 cm × sinθ(20 cm) = 14.8 cm
 });
 
 test('到顶：停稳后的拉力 = 匀速时的拉力，读数不掉（压在两格正中间的组合也不掉一格）', () => {
@@ -198,7 +198,7 @@ test('不下滑：h = 30 cm（最陡）、手在原长处（F = 0），木块不
     assert.equal(s.dyn.x, X0, tag);
     assert.equal(s.dyn.v, 0, tag);
     assert.equal(s.dyn.a, 0, tag);
-    near(s.dyn.F, 0, 1e-9, `${tag} F: `);                        // 浮点下 0.17 − 0.05 − 0.12 = 1.4e-17 m，示数有 1e-15 N 量级的残差
+    near(s.dyn.F, 0, 1e-9, `${tag} F: `);                        // 手在原长处：示数为 0
     assert.equal(incline.status(s), '静止', tag);
   }
 });
@@ -230,12 +230,12 @@ test('真实路径的阈值：电机慢拉，F 升到刚超过 G·sinθ + μs·G
   const need = along(30, 4, 10) + statics(30, 'cotton', 4, 10);
   s.ops.motor = { on: true, speed: 2 };
   // 拉到目标比阈值低 0.06 N 就松手（2 cm/s 时阻尼项约 0.05 N，不会提前超过阈值）
-  while (s.ops.hand < 17 + (need - 0.06) - 1e-9) incline.step(s, H);
+  while (s.ops.hand < 21 + (need - 0.06) - 1e-9) incline.step(s, H);
   s.ops.motor.on = false;
   run(s, 5);                                                // 手按低通（τ = 0.12 s）靠上目标
   assert.equal(s.dyn.x, X0);
   assert.equal(s.dyn.v, 0);
-  near(s.dyn.F, (s.ops.hand - 17) * (K / 100), 1e-9);       // 手停在哪里，示数就是 K·(d − L₀)
+  near(s.dyn.F, (s.ops.hand - 21) * (K / 100), 1e-9);       // 手停在哪里，示数就是 K·(d − L₀)
   assert.ok(s.dyn.F < need - 0.05);
   s.ops.motor.on = true;                                    // 再开电机：记下木块第一次有速度的那一步
   let steps = 0;
@@ -256,7 +256,7 @@ test('静止：静摩擦顶住时速度归零，不会以残速蠕动', () => {
 test('手动：手放到 x + d 时 F = K·(d − 0.12)，木块不动', () => {
   for (const [surface, h, n, ds] of [['cotton', 30, 4, [12, 12.5, 13, 14]], ['wood', 20, 4, [12, 13]]]) {   // 静摩擦顶得住 2 N
     for (const d of ds) {
-      const s = make({ h, n, surface, hand: 5 + d });
+      const s = make({ h, n, surface, hand: 9 + d });
       run(s, 5);
       const tag = `${surface} h=${h} d=${d}`;
       near(s.dyn.F, K * (d / 100 - L0), 1e-9, `${tag} F: `);
@@ -268,9 +268,9 @@ test('手动：手放到 x + d 时 F = K·(d − 0.12)，木块不动', () => {
 });
 
 test('手动：手在 [x + 12, x + 17] 之外被夹回', () => {
-  assert.equal(make({ hand: 5 }).ops.hand, 17);
-  assert.equal(make({ hand: 40 }).ops.hand, 22);
-  assert.equal(make({ hand: 17 }).ops.hand, 17);
+  assert.equal(make({ hand: 5 }).ops.hand, 21);
+  assert.equal(make({ hand: 40 }).ops.hand, 26);
+  assert.equal(make({ hand: 17 }).ops.hand, 21);
   assert.equal(make({ hand: 22 }).ops.hand, 22);
   const s = make();
   incline.place(s, 0.50);                                   // 木块在 0.50 m：范围跟着木块走
@@ -279,39 +279,39 @@ test('手动：手在 [x + 12, x + 17] 之外被夹回', () => {
   s.ops.hand = 64.5; incline.sanitize(s); assert.equal(s.ops.hand, 64.5);
 });
 
-test('place：把木块推回起点，手跟到 17 cm；越界夹回', () => {
+test('place：把木块推回起点，手跟到 21 cm；越界夹回', () => {
   const s = make({ h: 20, n: 2, surface: 'cotton', motor: { on: true, speed: 8 } });
   run(s, 3);
-  assert.ok(s.dyn.x > 0.20 && s.dyn.v > 0);
+  assert.ok(s.dyn.x > 0.24 && s.dyn.v > 0);
   incline.place(s, X0);
-  assert.equal(s.dyn.x, 0.05);
+  assert.equal(s.dyn.x, 0.09);
   assert.equal(s.dyn.v, 0);
   assert.equal(s.dyn.a, 0);
   assert.equal(s.dyn.F, 0);                                 // 测力计回到原长，读数归零
-  assert.deepEqual(s.dyn.pull, { x: 0.17, v: 0 });
-  assert.equal(s.ops.hand, 17);
+  assert.deepEqual(s.dyn.pull, { x: 0.21, v: 0 });
+  assert.equal(s.ops.hand, 21);
   assert.equal(incline.status(s), '静止');
   assert.equal(val(s, 'F'), 0);
   assert.equal(s.ops.motor.on, true);                       // 电机还开着：木块会从新位置接着走
   run(s, 1);
-  assert.ok(s.dyn.x > 0.05);
+  assert.ok(s.dyn.x > 0.09);
   assert.equal(incline.place(s, 5).dyn.x, 0.83);            // 夹回范围
   assert.equal(incline.status(s), '已到终点');
   near(s.ops.hand, 95, 1e-9);
-  assert.equal(incline.place(s, -1).dyn.x, 0.05);
+  assert.equal(incline.place(s, -1).dyn.x, 0.09);
   assert.equal(incline.place(s, 0.43).dyn.x, 0.43);
   near(s.ops.hand, 55, 1e-9);
   near(s.dyn.pull.x, 0.55, 1e-12);
-  assert.equal(incline.place(s, NaN).dyn.x, 0.05);          // 非法位置：回到起点
-  assert.equal(incline.place(s, undefined).dyn.x, 0.05);
-  assert.equal(incline.place(s, 'abc').dyn.x, 0.05);
-  assert.equal(s.ops.hand, 17);
+  assert.equal(incline.place(s, NaN).dyn.x, 0.09);          // 非法位置：回到起点
+  assert.equal(incline.place(s, undefined).dyn.x, 0.09);
+  assert.equal(incline.place(s, 'abc').dyn.x, 0.09);
+  assert.equal(s.ops.hand, 21);
   assert.equal(incline.place(s, '0.43').dyn.x, 0.43);        // 数字字符串照收（与 sanitize 一致）
   near(s.ops.hand, 55, 1e-9);
   assert.equal(incline.place(s, '5').dyn.x, 0.83);
-  assert.equal(incline.place(s, '-1').dyn.x, 0.05);
-  assert.equal(incline.place(s, '').dyn.x, 0.05);
-  assert.equal(incline.place(s, null).dyn.x, 0.05);
+  assert.equal(incline.place(s, '-1').dyn.x, 0.09);
+  assert.equal(incline.place(s, '').dyn.x, 0.09);
+  assert.equal(incline.place(s, null).dyn.x, 0.09);
 });
 
 test('木块冲向静止的手：测力计受压时是刚性杆，手被顶回去，读数为 0', () => {
@@ -323,14 +323,14 @@ test('木块冲向静止的手：测力计受压时是刚性杆，手被顶回�
   near(s.dyn.F, 0, 1e-9);                                   // 测力计不推木块
   const dec = (along(20, 0, 10) + kinetic(20, 'wood', 0, 10)) / mass(0);   // 只受重力分力和动摩擦力：a = −(G·sinθ + μk·G·cosθ) / m
   near(s.dyn.v, 1 - dec * H, 1e-9);
-  near(s.dyn.x, 0.05 + (1 - dec * H) * H, 1e-12);
+  near(s.dyn.x, 0.09 + (1 - dec * H) * H, 1e-12);
   run(s, 0.5);
   assert.equal(s.dyn.v, 0);
   assert.equal(incline.status(s), '静止');
   near(s.dyn.F, 0, 1e-9);
   near(s.dyn.pull.x - s.dyn.x, 0.12, 1e-12);
   near(s.ops.hand, s.dyn.x * 100 + 12, 1e-9);               // 目标跟着木块
-  assert.ok(s.dyn.x > 0.10 && s.dyn.x < 0.20, `x = ${s.dyn.x}`);   // 1 m/s、4.9 m/s²：约 10 cm
+  assert.ok(s.dyn.x > 0.14 && s.dyn.x < 0.24, `x = ${s.dyn.x}`);   // 1 m/s、4.9 m/s²：约 10 cm
 });
 
 test('木块被设成高速下滑：撞到底端铰链也不越过 X_MIN，手与木块的距离始终在 [0.12, 0.17]，不出非有限数', () => {
@@ -347,7 +347,7 @@ test('木块被设成高速下滑：撞到底端铰链也不越过 X_MIN，手�
     assert.ok(s.dyn.x >= X0 - 1e-12 && s.dyn.x <= X_MAX + 1e-12, `x = ${s.dyn.x}`);
     assert.ok(noBadNumber(s), `第 ${i} 步写进了非有限数`);
   }
-  assert.ok(minX < 0.06, `没撞到底端：${minX}`);
+  assert.ok(minX < X0 + 0.01, `没撞到底端：${minX}`);
   assert.ok(minD >= 0.12 - 1e-12 && maxD <= 0.17 + 1e-12, `d ∈ [${minD}, ${maxD}]`);
   assert.ok(maxF <= F_MAX, `最大示数 ${maxF}`);
   assert.equal(s.dyn.fault, false);
@@ -355,7 +355,7 @@ test('木块被设成高速下滑：撞到底端铰链也不越过 X_MIN，手�
 });
 
 test('猛拉手到最远：手与木块的距离始终在 [0.12, 0.17]，示数不超过量程', () => {
-  const s = make({ h: 20, hand: 22 });                      // 手直接拉到 x + 17 cm
+  const s = make({ h: 20, hand: 26 });                      // 手直接拉到 x + 17 cm
   let minD = Infinity, maxD = -Infinity, maxF = 0, maxV = 0, pushed = 0;
   for (let i = 0; i < 3 / H; i++) {
     const before = s.dyn.pull.x;
@@ -379,7 +379,7 @@ test('猛拉手到最远：手与木块的距离始终在 [0.12, 0.17]，示数�
 test('status：已到终点 / 静止 / 加速 / 减速 / 匀速', () => {
   const s = make();
   const set = (dyn) => Object.assign(s.dyn, dyn);
-  set({ x: 0.05, v: 0, a: 0, still: 0 });
+  set({ x: 0.09, v: 0, a: 0, still: 0 });
   assert.equal(incline.status(s), '静止');
   set({ v: 0.004 }); assert.equal(incline.status(s), '静止');             // 0.4 cm/s < 0.5 cm/s
   set({ v: 0.005 }); assert.equal(incline.status(s), '加速');             // 0.5 cm/s：动了，但还没匀速满 0.4 s
@@ -555,21 +555,21 @@ test('sanitize：h 夹回 [10, 30] 并取 0.5 cm 的整数倍；越界夹回、�
   assert.equal(make({ motor: { on: true } }).ops.motor.on, true);
   assert.equal(make({ motor: { on: 'yes' } }).ops.motor.on, false);
   // 手：夹进 [x + 12, x + 17]
-  assert.equal(make({ hand: 5 }).ops.hand, 17);
-  assert.equal(make({ hand: 40 }).ops.hand, 22);
-  assert.equal(make({ hand: '19' }).ops.hand, 19);
-  assert.equal(make({ hand: 'abc' }).ops.hand, 17);
-  assert.equal(make({ hand: NaN }).ops.hand, 17);
-  assert.equal(make({ hand: Infinity }).ops.hand, 22);
-  assert.equal(make({ hand: -Infinity }).ops.hand, 17);
-  assert.equal(make({ hand: undefined }).ops.hand, 17);
+  assert.equal(make({ hand: 5 }).ops.hand, 21);
+  assert.equal(make({ hand: 40 }).ops.hand, 26);
+  assert.equal(make({ hand: '23' }).ops.hand, 23);
+  assert.equal(make({ hand: 'abc' }).ops.hand, 21);
+  assert.equal(make({ hand: NaN }).ops.hand, 21);
+  assert.equal(make({ hand: Infinity }).ops.hand, 26);
+  assert.equal(make({ hand: -Infinity }).ops.hand, 21);
+  assert.equal(make({ hand: undefined }).ops.hand, 21);
 });
 
 test('sanitize：字段缺失 / 类型不对也不抛错、不写 NaN', () => {
   const s = incline.createState();
   s.ops = { h: 'x', n: 'x', surface: null, hand: {}, motor: null };
   assert.doesNotThrow(() => incline.sanitize(s));
-  assert.deepEqual(s.ops, { h: 20, n: 0, surface: 'wood', hand: 17, motor: { on: false, speed: 4 } });
+  assert.deepEqual(s.ops, { h: 20, n: 0, surface: 'wood', hand: 21, motor: { on: false, speed: 4 } });
   for (const bad of [undefined, null, 'x', NaN, Infinity, {}, [], true, 0]) {
     for (const key of ['h', 'n', 'surface', 'hand']) {
       const t = incline.createState();
@@ -577,7 +577,7 @@ test('sanitize：字段缺失 / 类型不对也不抛错、不写 NaN', () => {
       assert.doesNotThrow(() => incline.sanitize(t), `${key} = ${String(bad)}`);
       assert.ok(noBadNumber(t), `${key} = ${String(bad)} 写进了非有限数`);
       assert.ok(t.ops.h >= 10 && t.ops.h <= 30 && Number.isInteger(t.ops.h * 2), `${key} = ${String(bad)}：h = ${t.ops.h}`);
-      assert.ok(t.ops.hand >= 17 && t.ops.hand <= 22, `${key} = ${String(bad)}：hand = ${t.ops.hand}`);
+      assert.ok(t.ops.hand >= 21 && t.ops.hand <= 26, `${key} = ${String(bad)}：hand = ${t.ops.hand}`);
     }
     const t = incline.createState();
     t.ops.motor = bad;
@@ -592,12 +592,12 @@ test('sanitize：字段缺失 / 类型不对也不抛错、不写 NaN', () => {
   const u = incline.createState();
   u.dyn.x = NaN;                                                 // 木块位置被写坏：也不把 NaN 传进 ops
   assert.doesNotThrow(() => incline.sanitize(u));
-  assert.equal(u.ops.hand, 17);
+  assert.equal(u.ops.hand, 21);
   assert.ok(noBadNumber(u.ops));
   const v = incline.createState();
   v.ops = { motor: { on: 'x' } };                                // 存档里只剩一个 motor
   assert.doesNotThrow(() => incline.sanitize(v));
-  assert.deepEqual(v.ops, { h: 20, n: 0, surface: 'wood', hand: 17, motor: { on: false, speed: 4 } });
+  assert.deepEqual(v.ops, { h: 20, n: 0, surface: 'wood', hand: 21, motor: { on: false, speed: 4 } });
 });
 
 test('sanitize：非法的 g 退回默认 10', () => {

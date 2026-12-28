@@ -7,9 +7,9 @@ import { PULL_SPEEDS, createPull, stepPull } from '../core/pull.js';
 import { BLOCK, MU_STATIC_RATIO, SCALE, SURFACES, WEIGHT_MASS } from './solids.js';
 
 export const L = 1.00;            // 斜面长（m）
-export const X_MIN = 0.05;        // 木块挂钩沿斜面位置的下限（m）
+export const X_MIN = 0.09;        // 木块挂钩沿斜面位置的下限（m）：木块后端在板面下端之内 1.19 cm（与摩擦木板一致）
 export const X_MAX = 0.83;        // 上限：到顶
-export const X0 = 0.05;           // 起点
+export const X0 = 0.09;           // 起点
 export const HAND_MIN = 0.12;     // 手与木块的最小距离（m）：测力计原长，拉环不会穿过木块
 export const HAND_MAX = 0.17;     // 最大距离：拉到 5 N，不会超量程；手最远到 100 cm，正好在板面顶端
 export const H_MIN = 10;          // 斜面高度的下限（cm）
@@ -18,7 +18,7 @@ export const H_STEP = 0.5;        // 一档（cm）
 export const MAX_WEIGHTS = 4;     // 木块上最多几个钩码
 
 const H0 = 20;                    // 斜面高度的初始值（cm）
-const HAND0 = (X0 + HAND_MIN) * 100;           // 初始手的位置（cm）：17
+const HAND0 = (X0 + HAND_MIN) * 100;           // 初始手的位置（cm）：21
 const V_EPS = 1e-4;               // 低于这个速度就按静止处理（m/s）
 const V_MIN = 0.005;              // 0.5 cm/s：低于它算静止
 const A_TOL = 0.02;               // |a| 不超过它算匀速（m/s²）
@@ -83,7 +83,7 @@ export function place(s, x) {
   const d = s.dyn;
   const nx = +x;                                           // 数字字符串照收（与 sanitize 一致）
   const at = Number.isFinite(nx) ? clamp(nx, X_MIN, X_MAX) : X0;   // 非法位置：回起点
-  const handCm = at * 100 + HAND_MIN * 100;                // 先在厘米里相加：0.05 + 0.12 在米里是 0.16999999999999998
+  const handCm = at * 100 + HAND_MIN * 100;                // 先在厘米里算（与 ops.hand、sanitize 的范围同一套单位），再换算成米
   d.x = at; d.v = 0; d.a = 0; d.F = 0; d.still = 0;
   d.pull.x = handCm / 100; d.pull.v = 0;
   s.ops.hand = handCm;
