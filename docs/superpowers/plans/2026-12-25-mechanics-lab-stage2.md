@@ -366,8 +366,9 @@
 - `id: 'buoyancy'`，`camera: { pos: [0, 36, 112], target: [0, 22, 0] }`，`fitWidth: 84`。
 - `controls`：`g`（select）、`液体`（choice：water / brine / alcohol）、`物块`（choice：al / fe）。
 - `build(ctx)`：铁架台；溢水杯放在横杆 A 下方；测力计 A 挂在横杆 A 上（`rotation.z = π`，挂钩朝下），物块用 6 cm 细线挂在挂钩下；测力计 B 挂在横杆 B 上；小桶在杯嘴下方或挂在测力计 B 下；量筒在右侧。
-- 热点（规格 6.2）：物块或测力计 A 拖动（`plane: 'xy'`，竖直，写 `ops.depth`）；小桶单击（`sim.toggleHung`；挂着时 `sim.pour`）；量筒单击（`sim.emptyCylinder`）。
-- `sync`：测力计 A 与物块的高度（由 `ops.depth` 决定）、物块形状、液体材质与液面、小桶位置与液面、量筒液面、测力计指针（`setExtension`）。
+- 热点（规格 6.2）：物块或测力计 A 拖动（`plane: 'xy'`，竖直，写 `ops.depth`）；小桶单击（`sim.toggleHung`；挂着时 `sim.pour`）；小桶右键 / Shift+单击（`sim.emptyBucket`；桶是空的且已经倒入量筒时不触发，免得作废记到一半的一行）；量筒单击（`sim.emptyCylinder`）。
+- `sync`：测力计 A 与物块的高度（由 `ops.depth` 决定：横杆 A 用 `retort.userData.setArmHeight(0, 默认高度 − depth)` 跟着下放，测力计和物块一起降，6 cm 细线长度不变）、物块形状、液体材质与液面、小桶位置与液面、量筒液面、测力计指针（`setExtension`）。
+- `recordGate(state)`：`sim.recordGate(state)`；`restore(state)`：`sim.reset(state)`（存档恢复后物块在空气中、小桶和量筒是空的；液体与物块的选择保留）。
 - 浮标：G、F′、G排、V。
 
 **Steps:**
@@ -377,6 +378,9 @@
   - 单击小桶 → 挂上；再单击 → 倒入量筒；状态 `可记录`；点「记录」→ 1 行。
   - 把物块拖回液面 → 状态"物块在空气中"；记录按钮禁用并写明原因。
   - 面板换液体 → 小桶、量筒清空。
+  - 右键小桶 → 倒掉桶里的液体；把物块提出液面再下放 → 可以重新称重。
+  - 量筒里已有 60 mL 以上时再倒 → 倒不进去，状态写「量筒装不下了」。
+  - 刷新后存档恢复：物块在空气中、小桶和量筒是空的，液体与物块的选择还在。
   - 三组后「得出结论」→ 文本含"F浮 = G排"。
   - 没有页面错误。
 - [ ] 跑 `npm test`、`node tools/test-buoyancy.mjs`。
