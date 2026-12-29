@@ -147,9 +147,9 @@ node tools/shot.mjs --bench lever --out shots/lever-1.png
 | `npm run test:friction` | 滑动摩擦力试验台：拖动、匀速、换接触面、记录、结论 | 44 项 |
 | `npm run test:incline` | 斜面机械效率试验台：调高度、匀速上坡、读数、记录、结论 | 38 项 |
 | `npm run test:buoyancy` | 阿基米德原理试验台：浸入、溢水、称重、量筒、记录、结论、存档 | 45 项 |
-| `npm run test:e2e` | 首页、路由、面板、数据、结论、存档、小窗口 | 56 项 |
+| `npm run test:e2e` | 首页、路由、面板、数据、结论、存档、小窗口，三个新实验的进入与返回 | 63 项 |
 
-GitHub Actions 在每次推送和拉取请求时运行单测与构建（`.github/workflows/ci.yml`）；浏览器测试在 `main` 更新和手动触发时运行（`.github/workflows/e2e.yml`）。
+GitHub Actions 在每次推送和拉取请求时运行单测与构建（`.github/workflows/ci.yml`）；浏览器测试在 `main` 更新和手动触发时运行（`.github/workflows/e2e.yml`）。仓库是公开的，公共仓库的 Actions 分钟数免费（之前私有仓库的免费额度用完后，任务在启动前就被计费拦住）。
 
 ## 致谢
 
