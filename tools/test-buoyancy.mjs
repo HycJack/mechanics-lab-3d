@@ -446,6 +446,33 @@ try {
   m = await model();
   check('再打开「读数误差」：指针回到带误差的读数上', m.extA === onA && m.extB === onB && near(m.extA, m.scaleA, 1e-3) && near(m.extB, m.scaleB, 1e-3), `指针 ${m.extA} / ${m.extB} cm`);
 
+  // ── 14) 物块本身是拖拽热点；空桶挂在测力计 B 下时单击只是放回；空桶没挂时拖开不触发 ──
+  await click(await screenOf(BUCKET), { button: 'right' });   // 倒掉这一轮桶里的液体（挂着的桶随之放回杯嘴下方）
+  await raise();
+  await frames(2);
+  s = await snap();
+  check('收尾：物块提出液面、小桶空着放在杯嘴下方', s.depth === 0 && s.hung === false && s.bucketVol === 0, JSON.stringify({ depth: s.depth, hung: s.hung, bucketVol: s.bucketVol }));
+  // 空桶、没挂：拖开 5 cm 不触发（刚倒入量筒的一行还在记录途中，拖开不该把它作废）
+  await drag(await screenOf(BUCKET), await screenOf(BUCKET, [5, 0, 0]));
+  await frames(2);
+  s = await snap(); m = await model();
+  check('空桶没挂时拖开 5 cm：不触发，状态不变', s.hung === false && s.bucketVol === 0 && nearAt(m.bucket, BUCKET_REST, 1e-3), `hung = ${s.hung}，桶里 ${s.bucketVol}`);
+  // 空桶挂上：单击 → 挂到测力计 B 下；再单击 → 只是放回（桶是空的，倒不进量筒）
+  await click(await screenOf(BUCKET));
+  await fastForward(0.6);
+  s = await snap();
+  const hungEmpty = s.hung === true && s.bucketVol === 0;
+  const cylBefore = s.cylVol;
+  await click(await screenOf(BUCKET));
+  await frames(2);
+  s = await snap(); m = await model();
+  check('空桶挂在测力计 B 下时单击：只是放回杯嘴下方（不倒入量筒）', hungEmpty && s.hung === false && s.bucketVol === 0 && s.cylVol === cylBefore && nearAt(m.bucket, BUCKET_REST, 1e-3), `hung = ${s.hung}，量筒 ${cylBefore} → ${s.cylVol}`);
+  // 物块本身也是拖拽热点：拖物块下放 2 cm
+  await drag(await screenOf(OBJECT), await screenOf(OBJECT, [0, -2, 0]));
+  await fastForward(0.6);
+  s = await snap();
+  check('拖动物块本身下放 2 cm：浸入深度 = 2 cm', near(s.depth, 2, 0.1), `depth = ${s.depth.toFixed(3)}`);
+
   check('没有页面错误', errors.length === 0, errors.join(' | '));
 } catch (e) {
   failed = true;

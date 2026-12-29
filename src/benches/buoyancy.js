@@ -24,7 +24,7 @@ const DUMP_DRAG = 3;                                // 把小桶拖开多远算"
 // 玻璃和液体都不写深度，画得晚的盖在上面：按"溢水杯 → 小桶 → 量筒"的顺序画，恰好是默认视角与右前方斜视时由远到近的顺序
 // （三件器皿在默认视角里互不重叠；相机绕到左前方时这个固定顺序不会重排，差别只在重叠处谁盖谁）。
 const BAND = { can: 0, bucket: 4, cylinder: 8 };
-const STREAM_ORDER = BAND.bucket + 2.5;             // 水流落在桶里：画在桶的液体之后、玻璃正面之前
+const STREAM_ORDER = BAND.bucket + 1.5;             // 水流落在桶里：画在桶的液体（+1）之后、玻璃正面（+2）之前
 const LABEL = { G: { x: 5.2, y: 3 }, Fp: { x: 5.2, y: 5 }, Gd: { x: -5.4, y: 5 }, V: { x: 6.3 } };   // 浮标相对器材的偏移（cm）
 
 /** 物块：带倒角的金属圆柱，侧面刻字 */
@@ -182,8 +182,9 @@ export default {
       label: '小桶（单击：挂到测力计 B 下称重；再单击：把液体倒入量筒；右键、Shift+单击或拖开：倒掉桶里的液体）',
       onClick(s, ev) {
         if (ev.button === 2 || ev.shiftKey) dump(s);
-        else if (s.ops.hung) sim.pour(s);
-        else sim.toggleHung(s);
+        else if (!s.ops.hung) sim.toggleHung(s);                 // 杯嘴下方 → 挂到测力计 B 下
+        else if (s.ops.bucketVol < 0.5) sim.toggleHung(s);       // 挂着但桶是空的：只是放回杯嘴下方（规格 6.2）
+        else sim.pour(s);                                        // 挂着且桶里有液体：倒入量筒
       },
       onDrag(s, { delta }) { if (Math.hypot(delta.x, delta.y, delta.z) > DUMP_DRAG) dump(s); },
     });

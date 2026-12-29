@@ -360,7 +360,7 @@
 
 **Files:**
 - Create: `src/benches/buoyancy.js`、`tools/test-buoyancy.mjs`
-- Modify: `src/benches/index.js`
+- Modify: `src/benches/index.js`；收尾时还改了 `src/apparatus/spring-scale.js`（挂着用时的刻度板贴图）、`src/main.js`、`src/preview.js`（`ctx.noise`）、`src/benches/_apparatus.js`
 
 **Interfaces:**
 - `id: 'buoyancy'`，`camera: { pos: [0, 36, 112], target: [0, 22, 0] }`，`fitWidth: 84`。
