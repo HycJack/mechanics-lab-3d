@@ -12,6 +12,9 @@
     "test": "node tools/run-tests.mjs",
     "test:probe": "node tools/test-probe.mjs",
     "test:lever": "node tools/test-lever.mjs",
+    "test:friction": "node tools/test-friction.mjs",
+    "test:incline": "node tools/test-incline.mjs",
+    "test:buoyancy": "node tools/test-buoyancy.mjs",
     "test:e2e": "node tools/test-app.mjs"
   },
   "dependencies": { "three": "^0.187.0" },

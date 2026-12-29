@@ -38,6 +38,15 @@ jobs:
       - name: 杠杆试验台交互测试
         run: node tools/test-lever.mjs
 
+      - name: 滑动摩擦力试验台交互测试
+        run: node tools/test-friction.mjs
+
+      - name: 斜面机械效率试验台交互测试
+        run: node tools/test-incline.mjs
+
+      - name: 阿基米德原理试验台交互测试
+        run: node tools/test-buoyancy.mjs
+
       - name: 完整应用端到端测试
         run: node tools/test-app.mjs
 
