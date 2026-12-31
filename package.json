@@ -17,6 +17,7 @@
     "test:buoyancy": "node tools/test-buoyancy.mjs",
     "test:energy": "node tools/test-energy.mjs",
     "test:assembly": "node tools/test-assembly.mjs",
+    "test:newton2": "node tools/test-newton2.mjs",
     "test:e2e": "node tools/test-app.mjs"
   },
   "dependencies": { "three": "^0.187.0" },

@@ -53,6 +53,9 @@ jobs:
       - name: 自由组装台交互测试
         run: node tools/test-assembly.mjs
 
+      - name: 加速度与力、质量试验台交互测试
+        run: node tools/test-newton2.mjs
+
       - name: 完整应用端到端测试
         run: node tools/test-app.mjs
 
