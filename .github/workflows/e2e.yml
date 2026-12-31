@@ -47,6 +47,9 @@ jobs:
       - name: 阿基米德原理试验台交互测试
         run: node tools/test-buoyancy.mjs
 
+      - name: 动能和势能试验台交互测试
+        run: node tools/test-energy.mjs
+
       - name: 完整应用端到端测试
         run: node tools/test-app.mjs
 

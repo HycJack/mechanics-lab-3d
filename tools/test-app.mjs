@@ -65,7 +65,7 @@ try {
 
   // 首页
   const cards = await page.$$eval('.card', (els) => els.map((e) => ({ id: e.dataset.id, disabled: e.disabled })));
-  check('首页 10 张卡片，6 张置灰', cards.length === 10 && cards.filter((c) => c.disabled).length === 6, JSON.stringify(cards));
+  check('首页 10 张卡片，1 张置灰', cards.length === 10 && cards.filter((c) => c.disabled).length === 1, JSON.stringify(cards));
   check('杠杆卡片有缩略图', await page.$eval('.card[data-id="lever"] img', (img) => img.src.startsWith('data:image/png') && img.naturalWidth > 0));
   // 载入遮罩要 0.7 s 才淡出：等它完全透明再截图，否则首页截图会蒙着一层灰
   await page.waitForFunction(() => getComputedStyle(document.getElementById('loading')).opacity === '0', { timeout: 60000, polling: 100 });
@@ -358,11 +358,12 @@ try {
   await page.click('#btn-back');
   check('返回首页，场景里没有杠杆模型', (await page.$eval('#home', (e) => e.hidden)) === false && (await lab(() => window.__lab.stage.scene.children.filter((c) => c.name === 'lever').length)) === 0);
 
-  // 第二期开放的三个实验：都能从首页卡片进入（地址、标题、面板五段齐全），并且能返回首页
+  // 第二、三期开放的实验：都能从首页卡片进入（地址、标题、面板五段齐全），并且能返回首页
   for (const b of [
     { id: 'friction', title: '探究影响滑动摩擦力大小的因素', group: 'friction-bench' },
     { id: 'incline', title: '探究斜面的机械效率', group: 'incline-bench' },
     { id: 'buoyancy', title: '验证阿基米德原理', group: 'buoyancy-bench' },
+    { id: 'energy', title: '探究动能和势能的大小与哪些因素有关', group: 'energy-bench' },
   ]) {
     await page.click(`.card[data-id="${b.id}"]`);
     await page.waitForFunction(() => !document.getElementById('lab').hidden);
