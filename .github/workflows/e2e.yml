@@ -50,6 +50,9 @@ jobs:
       - name: 动能和势能试验台交互测试
         run: node tools/test-energy.mjs
 
+      - name: 自由组装台交互测试
+        run: node tools/test-assembly.mjs
+
       - name: 完整应用端到端测试
         run: node tools/test-app.mjs
 

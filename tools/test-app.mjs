@@ -65,7 +65,7 @@ try {
 
   // 首页
   const cards = await page.$$eval('.card', (els) => els.map((e) => ({ id: e.dataset.id, disabled: e.disabled })));
-  check('首页 10 张卡片，5 张置灰', cards.length === 10 && cards.filter((c) => c.disabled).length === 5, JSON.stringify(cards));
+  check('首页 11 张卡片，5 张置灰', cards.length === 11 && cards.filter((c) => c.disabled).length === 5, JSON.stringify(cards));
   check('杠杆卡片有缩略图', await page.$eval('.card[data-id="lever"] img', (img) => img.src.startsWith('data:image/png') && img.naturalWidth > 0));
   // 载入遮罩要 0.7 s 才淡出：等它完全透明再截图，否则首页截图会蒙着一层灰
   await page.waitForFunction(() => getComputedStyle(document.getElementById('loading')).opacity === '0', { timeout: 60000, polling: 100 });
@@ -364,6 +364,7 @@ try {
     { id: 'incline', title: '探究斜面的机械效率', group: 'incline-bench' },
     { id: 'buoyancy', title: '验证阿基米德原理', group: 'buoyancy-bench' },
     { id: 'energy', title: '探究动能和势能的大小与哪些因素有关', group: 'energy-bench' },
+    { id: 'assembly', title: '自由组装：杠杆', group: 'assembly-bench' },
   ]) {
     await page.click(`.card[data-id="${b.id}"]`);
     await page.waitForFunction(() => !document.getElementById('lab').hidden);
